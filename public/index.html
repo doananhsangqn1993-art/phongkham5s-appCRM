@@ -480,6 +480,27 @@ section[data-pane]>.sec-head h2,section[data-pane] h2:first-child{padding-left:1
   .msg{max-width:85%}
   .qbtn{padding:0 10px;font-size:0}.qbtn::before{content:"⚡";font-size:18px}
 }
+
+/* ===== Dùng hết chiều rộng màn hình (v9) ===== */
+.admin{max-width:none!important}
+.nav button{position:relative}
+@media (min-width:861px){
+  body[data-tab=tu-van] .admin{grid-template-columns:64px minmax(0,1fr)!important;gap:12px}
+  body[data-tab=tu-van] .nav button{font-size:0;gap:0;padding:7px 10px;justify-content:center;border-left-width:3px}
+  body[data-tab=tu-van] .nav button::before{width:34px;height:34px;font-size:18px}
+  body[data-tab=tu-van] .nav button .badge{position:absolute;top:1px;right:1px;font-size:10.5px;min-width:18px;padding:0 4px;line-height:17px}
+  body[data-tab=tu-van] [data-pane=tu-van]>.sec-head{display:none}
+  body[data-tab=tu-van] .wrap{padding-block:12px}
+  body[data-tab=tu-van] .inbox{height:calc(100vh - 92px);height:calc(100dvh - 92px)}
+}
+.msg{max-width:min(78%,820px)}
+.inbox .list{width:auto}
+@media (min-width:1400px){
+  .inbox{grid-template-columns:320px minmax(0,1fr) 320px!important}
+  .info-btn,.ci-close{display:none!important}
+  .cinfo{position:static!important;display:block!important;width:auto!important;box-shadow:none!important}
+}
+@media (min-width:2200px){.inbox{grid-template-columns:360px minmax(0,1fr) 360px!important}.msg{max-width:min(70%,900px)}}
 @media (prefers-reduced-motion:no-preference){.msg{animation:in .18s ease-out}@keyframes in{from{transform:translateY(4px);opacity:.4}}}
 </style>
 
@@ -951,7 +972,8 @@ function showView(v){
 }
 $("#v-admin").onclick=()=>showView("admin");$("#v-site").onclick=()=>showView("site");
 document.querySelectorAll(".nav button").forEach(b=>b.onclick=()=>showTab(b.dataset.tab));
-function showTab(t){tab=t;document.querySelectorAll(".nav button").forEach(b=>{if(b.dataset.tab===t)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current")});
+document.querySelectorAll(".nav button").forEach(b=>{b.title=(b.childNodes[0]&&b.childNodes[0].textContent||b.textContent).trim();b.setAttribute("aria-label",b.title)});
+function showTab(t){tab=t;document.body.dataset.tab=t;document.querySelectorAll(".nav button").forEach(b=>{if(b.dataset.tab===t)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current")});
   document.querySelectorAll("[data-pane]").forEach(p=>p.hidden=p.dataset.pane!==t);renderAll()}
 
 const sorted=()=>[...S.chats].sort((a,b)=>((b.alert?1:0)-(a.alert?1:0))||(b.updatedAt||0)-(a.updatedAt||0));
