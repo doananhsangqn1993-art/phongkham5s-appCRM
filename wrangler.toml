@@ -20,3 +20,6 @@ crons = ["*/2 * * * *", "0 2 * * *"]
 
 [observability]
 enabled = true
+
+# Bản xem thử cho mỗi nhánh/PR (Cloudflare chạy `wrangler preview`). Bản xem thử không chạy việc tự động.
+[previews]
