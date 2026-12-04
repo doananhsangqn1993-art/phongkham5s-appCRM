@@ -28,7 +28,7 @@ Vào **https://dash.cloudflare.com/sign-up**, đăng ký bằng email (miễn ph
 Từ nay, mỗi lần mã trong repo được cập nhật, Cloudflare tự triển khai bản mới.
 
 ### Bước 3. Đặt mật khẩu
-1. Mở Worker **phongkham5s-crm** vừa tạo, vào **Settings** > **Variables and Secrets**, bấm **Add**.
+1. Mở Worker **phongkham5s-appcrm** vừa tạo, vào **Settings** > **Variables and Secrets**, bấm **Add**.
 2. Thêm từng dòng, chọn loại **Secret**:
 
 | Tên | Giá trị |
@@ -41,15 +41,15 @@ Từ nay, mỗi lần mã trong repo được cập nhật, Cloudflare tự tri�
 3. Bấm **Deploy** (hoặc **Save and deploy**).
 
 ### Bước 4. Mở app
-Địa chỉ app hiện ở trang Worker, dạng **https://phongkham5s-crm.<tên-tài-khoản>.workers.dev**. Mở địa chỉ đó, nhập mật khẩu quản lý. Bấm **Thử khung chat** ở thanh trên để chat thử như người bệnh.
+Địa chỉ app hiện ở trang Worker, dạng **https://phongkham5s-appcrm.<tên-tài-khoản>.workers.dev**. Mở địa chỉ đó, nhập mật khẩu quản lý. Bấm **Thử khung chat** ở thanh trên để chat thử như người bệnh.
 
 Muốn dùng tên miền riêng (ví dụ `crm.tietnieu5s.com`): Worker > **Settings** > **Domains & Routes** > **Add** > **Custom domain** (tên miền phải đang dùng DNS của Cloudflare).
 
 ### Bước 5. Gắn vào website
 Trong repo website `phongkham5s-website`, mở `_nguon/thong-tin.json` và điền:
 
-- `crm_url`: địa chỉ app ở bước 4, ví dụ `https://phongkham5s-crm.abc.workers.dev`. Mọi trang sẽ có nút **Hỏi kín bác sĩ**.
-- `google_calendar_url`: địa chỉ app cộng `/api/site`, ví dụ `https://phongkham5s-crm.abc.workers.dev/api/site`. Lịch đặt ở trang Đặt lịch và câu hỏi ở trang Hỏi đáp sẽ vào thẳng app, giờ đã có người đặt tự gạch trên web.
+- `crm_url`: địa chỉ app ở bước 4, ví dụ `https://phongkham5s-appcrm.abc.workers.dev`. Mọi trang sẽ có nút **Hỏi kín bác sĩ**.
+- `google_calendar_url`: địa chỉ app cộng `/api/site`, ví dụ `https://phongkham5s-appcrm.abc.workers.dev/api/site`. Lịch đặt ở trang Đặt lịch và câu hỏi ở trang Hỏi đáp sẽ vào thẳng app, giờ đã có người đặt tự gạch trên web.
 
 Rồi chạy `python3 _nguon/build.py` và đưa lên GitHub. (Hoặc nhắn Claude trong project: "gắn app vào website, địa chỉ là ...".)
 

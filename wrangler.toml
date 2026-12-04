@@ -1,5 +1,5 @@
 # Cấu hình Cloudflare Worker. Xem README.md để biết cách bật app.
-name = "phongkham5s-crm"
+name = "phongkham5s-appcrm"
 main = "src/worker.js"
 compatibility_date = "2026-11-01"
 # Giữ các biến cài trong trang Cloudflare khi triển khai lại
@@ -20,3 +20,6 @@ crons = ["*/2 * * * *", "0 2 * * *"]
 
 [observability]
 enabled = true
+
+# Bản xem thử cho mỗi nhánh/PR (Cloudflare chạy `wrangler preview`). Bản xem thử không chạy việc tự động.
+[previews]
