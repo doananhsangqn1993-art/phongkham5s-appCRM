@@ -388,6 +388,98 @@ section[data-pane]>.sec-head h2,section[data-pane] h2:first-child{padding-left:1
 .pcol:nth-child(1){border-top-color:var(--slate)}.pcol:nth-child(2){border-top-color:var(--teal)}.pcol:nth-child(3){border-top-color:var(--purple)}
 .pcol:nth-child(4){border-top-color:var(--green)}.pcol:nth-child(5){border-top-color:var(--blue)}.pcol:nth-child(6){border-top-color:var(--muted)}
 @media (max-width:860px){.nav button{border-left:0;border-bottom:3px solid transparent}.nav button[aria-current="page"]{border-bottom-color:var(--c)}.todo .tag{min-width:0}}
+
+/* ===== Khung tư vấn trực tiếp (v8) ===== */
+.inbox{grid-template-columns:300px minmax(0,1fr) 300px;height:calc(100vh - 150px);height:calc(100dvh - 150px);min-height:520px;overflow:hidden;position:relative}
+.inbox .list{display:flex;flex-direction:column;min-height:0;min-width:0;overflow:hidden}
+.lhead{padding:10px;border-bottom:1px solid var(--line);display:grid;gap:8px;background:var(--surface)}
+.lhead input,.lhead select{width:100%;border:1px solid var(--line);border-radius:9px;padding:8px 10px;background:var(--bg)}
+.lhead>*{min-width:0}
+.ltabs{display:grid;grid-template-columns:1fr 1fr;gap:2px;background:var(--surface-2);border-radius:10px;padding:3px}
+.ltabs button{flex:1 1 auto;border:0;background:transparent;border-radius:8px;padding:6px 6px;font-size:12.5px;font-weight:600;color:var(--muted);white-space:nowrap;display:flex;align-items:center;justify-content:center;gap:4px}
+.ltabs button[aria-pressed="true"]{background:var(--surface);color:var(--fg);box-shadow:0 1px 2px rgba(0,0,0,.12)}
+.ltabs b{min-width:18px;padding:0 5px;border-radius:999px;font-size:11px;line-height:18px;background:var(--amber);color:#fff}
+.ltabs b:empty{display:none}.ltabs [data-f=tre] b{background:var(--red)}.ltabs [data-f=theo] b{background:var(--blue)}
+#conv-list{overflow:auto;flex:1;min-height:0}
+.conv{display:flex;gap:10px;align-items:flex-start;padding:11px 12px;border-left:4px solid transparent;border-bottom:1px solid var(--line);background:transparent}
+.conv:hover{background:var(--surface-2)}
+.conv.st-wait{background:transparent;border-left-color:var(--amber)}
+.conv.urgent{background:var(--red-soft);border-left-color:var(--red)}
+.conv.st-done{opacity:.7}
+.conv[aria-current="true"]{background:var(--blue-soft);box-shadow:none;border-left-color:var(--blue)}
+.cbody{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.conv .t{display:flex;justify-content:space-between;gap:8px;font-weight:500}
+.conv .t time{font-size:12px;color:var(--muted);flex:none}
+.conv.unread .nm{font-weight:700}
+.conv.unread .t>span::after{display:none}
+.conv.unread .t time{color:var(--red);font-weight:700}
+.conv .m{font-size:13px;color:var(--muted)}
+.conv.unread .m{color:var(--fg)}
+.cmeta{display:flex;gap:4px;align-items:center;flex-wrap:wrap;margin-top:3px}
+.chip{font-size:11.5px;font-weight:600;padding:1px 8px;border-radius:999px;white-space:nowrap;line-height:18px}
+.c-red{background:var(--red-soft);color:var(--red)}.c-amber{background:var(--amber-soft);color:var(--amber)}.c-gray{background:var(--slate-soft);color:var(--slate)}
+.c-blue{background:var(--blue-soft);color:var(--blue)}.c-pink{background:var(--pink-soft);color:var(--pink)}
+.who{font-size:12px;color:var(--muted);margin-left:auto}
+.av{position:relative;flex:none;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:16px;background:var(--teal-soft);color:var(--teal)}
+.av i{position:absolute;right:-4px;bottom:-3px;font-style:normal;font-size:9px;font-weight:700;padding:0 4px;border-radius:5px;line-height:14px;background:var(--surface);border:1px solid var(--line);color:var(--fg)}
+.av-fb{background:#e3edfd;color:#1877f2}.av-zalo{background:#dfeaff;color:#0068ff}.av-phone{background:var(--purple-soft);color:var(--purple)}
+.thread{min-height:0}
+.thead{flex-wrap:nowrap;gap:10px;padding:10px 14px}
+.thead .grow{min-width:0}
+.th-name{display:flex;align-items:center;gap:8px;min-width:0}.th-name b{font-size:16px}
+.thead .sub a{color:inherit;font-weight:600}
+.th-act{display:flex;gap:6px;flex:none}
+.th-name .pill{flex:none}
+@media (max-width:1180px){.thead{flex-wrap:wrap}.th-act{width:100%}}
+.info-btn{display:none}
+.msgs{background:var(--bg);padding:16px 18px;gap:6px}
+.msg{max-width:min(72%,560px);line-height:1.45}
+.msg.khach{background:var(--surface);border:1px solid var(--line)}
+.msg small{font-size:11px}
+.day{align-self:center;margin:10px 0 4px;font-size:12px;color:var(--muted);font-weight:600}
+.day span{background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:2px 10px}
+.compose{position:relative;background:var(--surface);gap:6px}
+.suggest{border:1px solid color-mix(in srgb,var(--teal) 40%,transparent);background:var(--teal-soft);margin:0;align-items:center}
+.sg-l{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--teal)}
+#sg-text{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.quick{position:absolute;left:10px;right:10px;bottom:100%;margin-bottom:6px;z-index:5;background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.18);max-height:320px;overflow:auto;padding:6px;display:flex;flex-direction:column;gap:2px;flex-wrap:nowrap}
+.quick .q-h{padding:6px 8px;font-weight:700;font-size:13px}
+.quick button{background:transparent;color:var(--fg);border:0;border-radius:8px;padding:8px 10px;font-size:13.5px;text-align:left;font-weight:400}
+.quick button:hover{background:var(--teal-soft)}
+.cin{align-items:flex-end}
+.cin textarea{height:46px;max-height:140px;padding:11px 12px;border-radius:10px}
+.qbtn{flex:none;min-height:46px;background:var(--teal-soft);color:var(--teal);border-color:transparent}
+.cin .btn.pri{min-height:46px;padding:0 20px}
+.cinfo{border-left:1px solid var(--line);overflow:auto;background:var(--surface);min-height:0}
+.cinfo:empty{display:block}
+.ci-top{display:flex;justify-content:space-between;align-items:center;padding:12px 14px;border-bottom:1px solid var(--line)}
+.ci-close{display:none}
+.ci-sec{padding:12px 14px;border-bottom:1px solid var(--line);display:grid;gap:8px}
+.ci-sec h4{margin:0;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+.ci-dl{display:grid;grid-template-columns:auto 1fr;gap:6px 10px;margin:0;font-size:13.5px}
+.ci-dl dt{color:var(--muted)}.ci-dl dd{margin:0;min-width:0;overflow-wrap:anywhere}
+.ci-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:space-between}
+.ci-row label,.ci-lbl{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}
+.cinfo input,.cinfo select{width:100%;border:1px solid var(--line);border-radius:8px;padding:7px 9px;background:var(--bg)}
+.ci-row input{width:90px}
+.ci-full{width:100%}
+.ci-alert{margin:10px 14px 0;padding:8px 10px;border-radius:8px;background:var(--red-soft);color:var(--red);font-weight:600}
+.ci-note{margin:10px 14px 0;padding:8px 10px;border-radius:8px;background:var(--amber-soft);color:var(--amber);font-size:13px}
+.ci-appt{display:flex;flex-direction:column;padding:6px 8px;border-radius:8px;background:var(--purple-soft)}
+@media (min-width:1700px){.admin{max-width:1640px}}
+@media (max-width:1699px){
+  .inbox{grid-template-columns:300px minmax(0,1fr)}
+  .info-btn,.ci-close{display:inline-flex}
+  .cinfo{position:absolute;top:0;right:0;bottom:0;width:min(320px,100%);z-index:6;box-shadow:-8px 0 24px rgba(0,0,0,.15);display:none}
+  .inbox.show-info .cinfo{display:block}
+}
+@media (max-width:860px){
+  .inbox{grid-template-columns:1fr;height:calc(100dvh - 190px)}
+  .thead{flex-wrap:wrap}.th-act{width:100%}.th-act .btn{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;padding:6px 4px}
+  [data-pane=tu-van] .sec-head .sub{display:none}
+  .msg{max-width:85%}
+  .qbtn{padding:0 10px;font-size:0}.qbtn::before{content:"⚡";font-size:18px}
+}
 @media (prefers-reduced-motion:no-preference){.msg{animation:in .18s ease-out}@keyframes in{from{transform:translateY(4px);opacity:.4}}}
 </style>
 
@@ -441,19 +533,28 @@ section[data-pane]>.sec-head h2,section[data-pane] h2:first-child{padding-left:1
       <section data-pane="tu-van" hidden>
         <div class="sec-head"><h2>Tư vấn trực tiếp</h2><span class="sub">Tin nhắn từ website, Facebook Messenger và Zalo về chung một chỗ</span></div>
         <div class="panel inbox" id="inbox">
-          <div class="list"><div class="filters" id="filters"><button data-f="all" aria-pressed="true">Tất cả</button><button data-f="web" aria-pressed="false">Website</button><button data-f="fb" aria-pressed="false">Facebook</button><button data-f="zalo" aria-pressed="false">Zalo</button><button data-f="cho" aria-pressed="false">Chưa trả lời</button><button data-f="tre" aria-pressed="false">Quá hạn</button><button data-f="theo" aria-pressed="false">Cần theo dõi</button></div><div id="conv-list"></div></div>
+          <div class="list">
+            <div class="lhead">
+              <input id="conv-q" type="search" placeholder="Tìm tên, số điện thoại, nội dung…" aria-label="Tìm cuộc trò chuyện">
+              <div class="ltabs" id="filters"><button data-f="all" aria-pressed="true">Tất cả</button><button data-f="cho" aria-pressed="false">Đang chờ <b id="fc-cho"></b></button><button data-f="tre" aria-pressed="false">Quá hạn <b id="fc-tre"></b></button><button data-f="theo" aria-pressed="false">Theo dõi <b id="fc-theo"></b></button></div>
+              <select id="ch-filt" aria-label="Lọc theo kênh"><option value="all">Mọi kênh</option><option value="web">Website</option><option value="fb">Facebook</option><option value="zalo">Zalo</option><option value="phone">Điện thoại</option></select>
+            </div>
+            <div id="conv-list"></div>
+          </div>
           <div class="thread">
             <div class="thead" id="thead"></div>
             <div class="msgs" id="admin-msgs"><div class="empty">Chọn một cuộc trò chuyện bên trái.</div></div>
             <div class="compose" id="compose" hidden>
-              <div class="suggest" id="suggest" hidden><span class="sub">Gợi ý:</span><span id="sg-text"></span><button class="btn sm" type="button" id="sg-use">Dùng</button></div>
-              <div class="quick" id="quick"></div>
+              <div class="suggest" id="suggest" hidden><span class="sg-l">Gợi ý</span><span id="sg-text"></span><button class="btn sm" type="button" id="sg-use">Dùng</button></div>
+              <div class="quick" id="quick" hidden></div>
               <div class="cin">
-                <textarea id="reply" placeholder="Nhập câu trả lời… (Enter để gửi, Shift+Enter xuống dòng)"></textarea>
+                <button class="btn qbtn" type="button" id="quick-btn" aria-expanded="false" title="Mẫu câu trả lời (gõ / để mở)">⚡ Mẫu câu</button>
+                <textarea id="reply" placeholder="Nhập câu trả lời… (gõ / để chọn mẫu câu)" title="Enter để gửi, Shift+Enter xuống dòng"></textarea>
                 <button class="btn pri" id="send">Gửi</button>
               </div>
             </div>
           </div>
+          <aside class="cinfo" id="cinfo" aria-label="Thông tin khách"></aside>
         </div>
       </section>
       <!-- Lịch hẹn -->
@@ -873,37 +974,75 @@ function renderAll(){
     :`<div class="empty">Không có khách nào đang chờ. Thử bấm "Xem như khách" và gửi một tin nhắn.</div>`;
   // inbox list
   const shown=chats.filter(filtOK);
-  $("#conv-list").innerHTML=shown.length?shown.map(c=>`<button class="conv st-${esc(c.status||"open")}${c.alert==="Khẩn cấp"&&c.status==="wait"?" urgent":""}${c.unread?" unread":""}" data-open="${esc(c.id)}" aria-current="${c.id===sel}"><div class="t"><span class="ell">${chTag(c)}${esc(c.name)}${exTag(c)}</span><time>${fmt(c.updatedAt)}</time></div><div class="m ell">${esc(lastText(c))}</div><div style="margin-top:4px;display:flex;gap:6px;align-items:center;flex-wrap:wrap">${stPill(c.status)}${stagePill(c)}${segPill(c)}${c.staff?`<span class="sub">${esc(c.staff)}</span>`:""}${lateTag(c)}</div></button>`).join("")
-    :`<div class="empty">Chưa có cuộc tư vấn nào. Khi khách nhắn từ website, họ sẽ hiện ở đây.</div>`;
+  try{filtCounts(chats)}catch(e){}
+  $("#conv-list").innerHTML=shown.length?shown.map(convRow).join("")
+    :`<div class="empty">${chats.length?"Không có cuộc trò chuyện nào khớp bộ lọc.":"Chưa có cuộc tư vấn nào. Khi khách nhắn từ website, họ sẽ hiện ở đây."}</div>`;
   $("#inbox").classList.toggle("has-sel",!!sel);
   renderThread();renderCustomers();renderPages();renderSite();renderWidget();renderAppts();renderCamps();renderAutoStats();renderReport();renderScripts();fillInfo();renderWaitlist();renderSecurity();fillAudience();renderV6();
 }
 document.addEventListener("click",e=>{const o=e.target.closest("[data-open]");if(!o)return;openChat(o.dataset.open)});
-function openChat(id){sel=id;if(tab!=="tu-van")showTab("tu-van");const c=S.chats.find(x=>x.id===id);if(c&&c.unread)saveChat(id,{unread:false});else renderAll();setTimeout(()=>$("#reply").focus(),0)}
+function openChat(id){sel=id;if(tab!=="tu-van")showTab("tu-van");const c=S.chats.find(x=>x.id===id);if(c&&c.unread)saveChat(id,{unread:false});else renderAll();setTimeout(()=>$("#reply").focus({preventScroll:true}),0)}
 
 function msgHtml(m){const cls=m.from==="nv"?"nv":m.from==="khach"?"khach":"sys";return `<div class="msg ${cls}${isAutoMsg(m)?" auto":""}">${esc(m.text)}${m.actions?`<small>Kèm nút: Xác nhận · Dời lịch</small>`:""}${cls!=="sys"?`<small>${fmt(m.at)}${m.by?" · "+esc(m.by):""}</small>`:""}</div>`}
+function dayLabel(t){const d=new Date(t),n=new Date();const k=x=>x.getFullYear()+"-"+x.getMonth()+"-"+x.getDate();if(k(d)===k(n))return "Hôm nay";const y=new Date(n);y.setDate(n.getDate()-1);if(k(d)===k(y))return "Hôm qua";return d.toLocaleDateString("vi-VN",{weekday:"long",day:"2-digit",month:"2-digit"})}
+function msgsWithDays(ms){let last="",out="";for(const m of ms){if(m.at){const l=dayLabel(m.at);if(l!==last){last=l;out+=`<div class="day"><span>${esc(l)}</span></div>`}}out+=msgHtml(m)}return out}
+var infoOpen=false;
 function renderThreadV1(){
   const c=S.chats.find(x=>x.id===sel);
   $("#compose").hidden=!c;
-  if(!c){$("#thead").innerHTML="";$("#admin-msgs").innerHTML='<div class="empty">Chọn một cuộc trò chuyện bên trái.</div>';return}
+  if(!c){$("#thead").innerHTML="";$("#cinfo").innerHTML="";$("#admin-msgs").innerHTML='<div class="empty">Chọn một cuộc trò chuyện bên trái để xem và trả lời.</div>';return}
   const staff=S.settings.staff.split(",").map(s=>s.trim()).filter(Boolean);
-  $("#thead").innerHTML=`<button class="btn sm back" id="back">‹ Danh sách</button><div class="grow"><b>${esc(c.name)}</b>${exTag(c)} ${stPill(c.status)}<div class="sub">${chTag(c)}${c.phone?esc(c.phone)+" · ":""}${(c.channel||"web")==="web"?"vào từ "+esc(c.page||"trang chủ"):"nhắn qua "+esc(chName(c))}</div></div>
-    <select id="assign" class="btn sm" aria-label="Nhân viên phụ trách"><option value="">Chưa giao</option>${staff.map(s=>`<option ${c.staff===s?"selected":""}>${esc(s)}</option>`).join("")}</select>
-    ${segPill(c)}<button class="btn sm" id="vip-btn">${c.vip?"Bỏ VIP":"Đánh dấu VIP"}</button>
-    <label class="sub" style="display:flex;align-items:center;gap:4px">Sinh nhật <input id="bday" class="btn sm" style="width:72px" placeholder="dd/mm" value="${esc(c.birthday||"")}"></label>
-    <button class="btn sm" data-newappt="${esc(c.id)}">Tạo lịch hẹn</button>
-    <button class="btn sm" id="toggle-done">${c.status==="done"?"Mở lại":"Đánh dấu xong"}</button>`;
-  $("#back").onclick=()=>{sel=null;renderAll()};
+  const k=CH[c.channel]?c.channel:"web";
+  $("#thead").innerHTML=`<button class="btn sm back" id="back" aria-label="Về danh sách">‹</button><span class="av av-${k}" aria-hidden="true">${esc(initial(c.name))}</span>
+    <div class="grow"><div class="th-name"><b class="ell">${esc(c.name)}</b>${exTag(c)} ${stPill(c.status)}</div><div class="sub ell">${chTag(c)}${c.phone?`<a href="tel:${esc(c.phone)}">${esc(c.phone)}</a> · `:"Chưa có SĐT · "}${(c.channel||"web")==="web"?"vào từ "+esc(c.page||"trang chủ"):"nhắn qua "+esc(chName(c))}</div></div>
+    <div class="th-act"><button class="btn sm" data-newappt="${esc(c.id)}">📅 Tạo lịch hẹn</button><button class="btn sm" id="toggle-done">${c.status==="done"?"Mở lại":"✓ Đánh dấu xong"}</button><button class="btn sm info-btn" id="info-btn" aria-expanded="${infoOpen}">ⓘ Thông tin</button></div>`;
+  const ap=apptsOfKey(pkey(c)).filter(a=>a.status!=="huy").sort((a,b)=>b.time-a.time).slice(0,3);
+  const fr=firstResp(c);
+  $("#cinfo").innerHTML=`<div class="ci-top"><b>Thông tin khách</b><button class="btn sm ci-close" id="ci-close" aria-label="Đóng">✕</button></div>
+    ${c.alert?`<div class="ci-alert">${esc(c.alert)}</div>`:""}${c.handoff?`<div class="ci-note">Khách xin gặp nhân viên, trợ lý đang tạm dừng.</div>`:""}
+    <div class="ci-sec"><h4>Khách hàng</h4>
+      <dl class="ci-dl"><dt>Điện thoại</dt><dd>${c.phone?`<a href="tel:${esc(c.phone)}">${esc(c.phone)}</a>`:'<span class="sub">Chưa có</span>'}</dd>
+      <dt>Kênh</dt><dd>${chTag(c)}${esc(chName(c))}</dd>${c.source?`<dt>Nguồn</dt><dd>${esc(c.source)}</dd>`:""}
+      <dt>Nhóm</dt><dd>${segPill(c)}</dd><dt>Ưu đãi</dt><dd>${c.consent?"Đồng ý nhận":'<span class="sub">Chưa đồng ý</span>'}</dd>
+      <dt>Phản hồi đầu</dt><dd>${fmtMin(fr)}</dd></dl>
+      <div class="ci-row"><label>Sinh nhật <input id="bday" placeholder="dd/mm" value="${esc(c.birthday||"")}"></label><button class="btn sm" id="vip-btn">${c.vip?"Bỏ VIP":"★ Đánh dấu VIP"}</button></div>
+      <button class="btn sm ci-full" data-prof="${esc(pkey(c))}">Xem hồ sơ bệnh nhân</button></div>
+    <div class="ci-sec"><h4>Phụ trách</h4><select id="assign" aria-label="Nhân viên phụ trách"><option value="">Chưa giao</option>${staff.map(s=>`<option ${c.staff===s?"selected":""}>${esc(s)}</option>`).join("")}</select></div>
+    <div class="ci-sec"><h4>Lịch hẹn</h4>${ap.length?ap.map(a=>`<div class="ci-appt"><b>${esc(fmtFull(a.time))}</b><span class="sub">${esc([a.service,a.status==="done"?"Đã đến":a.status==="vang"?"Không đến":a.confirm==="ok"?"Đã xác nhận":"Sắp tới"].filter(Boolean).join(" · "))}</span></div>`).join(""):'<div class="sub">Chưa có lịch hẹn.</div>'}</div>`;
+  $("#inbox").classList.toggle("show-info",infoOpen);
+  $("#info-btn").onclick=()=>{infoOpen=!infoOpen;renderThread()};
+  $("#ci-close").onclick=()=>{infoOpen=false;renderThread()};
+  $("#back").onclick=()=>{sel=null;infoOpen=false;renderAll()};
   $("#assign").onchange=e=>saveChat(c.id,{staff:e.target.value});
   $("#vip-btn").onclick=()=>saveChat(c.id,{vip:!c.vip});
   $("#bday").onchange=e=>{const v=e.target.value.trim();if(v&&!/^\d{1,2}\/\d{1,2}$/.test(v)){e.target.style.borderColor="var(--bad)";return}saveChat(c.id,{birthday:v})};
   $("#toggle-done").onclick=()=>saveChat(c.id,{status:c.status==="done"?"open":"done",unread:false});
   const box=$("#admin-msgs");const atBottom=box.scrollHeight-box.scrollTop-box.clientHeight<40;
-  box.innerHTML=(c.messages||[]).map(msgHtml).join("");if(atBottom||box.dataset.id!==c.id)box.scrollTop=box.scrollHeight;box.dataset.id=c.id;
+  box.innerHTML=msgsWithDays(c.messages||[]);if(atBottom||box.dataset.id!==c.id)box.scrollTop=box.scrollHeight;box.dataset.id=c.id;
   const q=S.settings.quick.split("\n").map(s=>s.trim()).filter(Boolean);
-  const qk=q.join("|");if($("#quick").dataset.k!==qk){$("#quick").dataset.k=qk;$("#quick").innerHTML=q.map(s=>`<button type="button">${esc(s)}</button>`).join("")}
+  const qk=q.join("|");if($("#quick").dataset.k!==qk){$("#quick").dataset.k=qk;$("#quick").innerHTML=`<div class="q-h">Mẫu câu trả lời <span class="sub">bấm để chèn, {ten} tự đổi thành tên khách</span></div>`+q.map(s=>`<button type="button">${esc(s)}</button>`).join("")}
 }
+const initial=n=>{const w=String(n||"?").trim().split(/\s+/);return (w[w.length-1]||"?").charAt(0).toUpperCase()};
+function convState(c){const w=waitMin(c),out=[];
+  if(c.alert==="Khẩn cấp"&&c.status==="wait")out.push('<span class="chip c-red">Khẩn cấp</span>');
+  else if(c.status==="wait")out.push(`<span class="chip ${overdue(c)?"c-red":"c-amber"}">${w>=1?"Chờ "+(w>=120?Math.floor(w/60)+" giờ":w+" phút"):"Chưa trả lời"}</span>`);
+  else if(c.status==="done")out.push('<span class="chip c-gray">Đã xong</span>');
+  else out.push(stagePill(c).replace('class="pill','class="chip'));
+  if(c.alert&&!/Khẩn cấp|Quá hạn/.test(c.alert))out.push(`<span class="chip c-pink">${esc(c.alert)}</span>`);
+  if(followOpen(c))out.push('<span class="chip c-blue">Theo dõi</span>');
+  if(c.vip)out.push('<span class="chip g-vip">VIP</span>');
+  return out.join("")}
+function convRow(c){const k=CH[c.channel]?c.channel:"web";
+  return `<button class="conv st-${esc(c.status||"open")}${c.alert==="Khẩn cấp"&&c.status==="wait"?" urgent":""}${c.unread?" unread":""}" data-open="${esc(c.id)}" aria-current="${c.id===sel}">
+    <span class="av av-${k}" aria-hidden="true">${esc(initial(c.name))}<i>${CH[k][1]}</i></span>
+    <span class="cbody"><span class="t"><span class="ell nm">${esc(c.name)}${exTag(c)}</span><time>${fmt(c.updatedAt)}</time></span>
+    <span class="m ell">${esc(lastText(c))}</span><span class="cmeta">${convState(c)}${c.staff?`<span class="who">${esc(c.staff)}</span>`:""}</span></span></button>`}
 $("#filters").onclick=e=>{const b=e.target.closest("[data-f]");if(!b)return;filt=b.dataset.f;document.querySelectorAll("#filters button").forEach(x=>x.setAttribute("aria-pressed",x===b));renderAll()};
+const setQuick=o=>{$("#quick").hidden=!o;$("#quick-btn").setAttribute("aria-expanded",o)};
+$("#quick-btn").onclick=()=>setQuick($("#quick").hidden);
+$("#reply").addEventListener("input",e=>{if(e.target.value==="/"){e.target.value="";setQuick(true)}});
+$("#reply").addEventListener("keydown",e=>{if(e.key==="Escape")setQuick(false)});
+$("#quick").addEventListener("click",e=>{if(e.target.tagName==="BUTTON")setQuick(false)});
 $("#quick").onclick=e=>{if(e.target.tagName==="BUTTON"){const r=$("#reply");r.value=(r.value?r.value+" ":"")+fillVars(e.target.textContent,S.chats.find(x=>x.id===sel));r.focus()}};
 $("#send").onclick=sendReply;
 $("#reply").onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();sendReply()}};
@@ -1285,10 +1424,7 @@ function sendReply(){const t=$("#reply").value.trim();if(!t||!sel)return;$("#rep
   const msgs=[...(c.messages||[]),{from:"nv",text:t,at:Date.now(),by:c.staff||"Nhân viên"}].slice(-200);
   saveChat(sel,{messages:msgs,updatedAt:Date.now(),status:"open",unread:false,alert:""})}
 const renderThreadBase=renderThreadV1;
-function renderThreadV5(){renderThreadBase();const c=S.chats.find(x=>x.id===sel);if(!c)return;
-  const extra=document.createElement("div");extra.className="sub";extra.style.cssText="width:100%;display:flex;gap:10px;flex-wrap:wrap;align-items:center";
-  extra.innerHTML=`${c.alert?`<span class="late">${esc(c.alert)}</span>`:""}<span>Phản hồi đầu: ${fmtMin(firstResp(c))}</span>${c.source?`<span>Nguồn: ${esc(c.source)}</span>`:""}<span>${c.consent?"Đồng ý nhận ưu đãi":"Chưa đồng ý nhận ưu đãi"}</span>${c.handoff?`<span>Khách xin gặp nhân viên, trợ lý tạm dừng</span>`:""}<button class="btn sm" data-prof="${esc(pkey(c))}">Hồ sơ bệnh nhân</button>`;
-  $("#thead").appendChild(extra)}
+function renderThreadV5(){renderThreadBase()}
 
 /* --- patients (hồ sơ gộp kênh) --- */
 let profKey=null,ptQuery="";
@@ -1476,17 +1612,23 @@ const safeUrl=u=>/^https:\/\//i.test(String(u||"").trim())?String(u).trim():"";
 let actx=null;
 function beep(){if(!S.settings.sound)return;try{actx=actx||new (window.AudioContext||window.webkitAudioContext)();const o=actx.createOscillator(),g=actx.createGain();o.frequency.value=880;g.gain.value=.06;o.connect(g);g.connect(actx.destination);o.start();o.stop(actx.currentTime+.2)}catch(e){}}
 
-function filtOK(c){if(filt==="all")return true;if(filt==="cho")return c.status==="wait";if(filt==="tre")return overdue(c);if(filt==="theo")return followOpen(c);return (c.channel||"web")===filt}
+var chf="all",convQ="";
+function filtCounts(){}
+$("#ch-filt").onchange=e=>{chf=e.target.value;renderAll()};
+$("#conv-q").oninput=e=>{convQ=e.target.value;renderAll()};
+function filtOK(c){if(chf!=="all"&&(c.channel||"web")!==chf)return false;
+  if(convQ){const q=norm(convQ);if(!norm((c.name||"")+" "+(c.phone||"")+" "+(c.phone||"").replace(/\D/g,"")+" "+lastText(c)).includes(q))return false}
+  if(filt==="all")return true;if(filt==="cho")return c.status==="wait";if(filt==="tre")return overdue(c);if(filt==="theo")return followOpen(c);return (c.channel||"web")===filt}
 
 /* --- thread: stage, follow-up, lost reason, suggestion, close guard --- */
 let warnClose=null;
 function renderThread(){renderThreadV5();const c=S.chats.find(x=>x.id===sel);const sg=$("#suggest");
   if(!c){sg.hidden=true;return}
-  const fu=followOpen(c);const row=document.createElement("div");row.className="sub";row.style.cssText="width:100%;display:flex;gap:8px;flex-wrap:wrap;align-items:center";
-  row.innerHTML=`${stagePill(c)}<label style="display:flex;gap:4px;align-items:center">Hẹn theo dõi <select id="fu-sel" class="btn sm"><option value="">${fu?"Lúc "+esc(fmt(c.followAt)):"Chọn…"}</option><option value="60">Sau 1 giờ</option><option value="180">Sau 3 giờ</option><option value="am">9 giờ sáng mai</option><option value="3d">Sau 3 ngày</option>${fu?'<option value="x">Đã xong / bỏ hẹn</option>':""}</select></label>
-    <input id="fu-note" class="btn sm" style="width:170px;text-align:left" placeholder="Việc cần làm" aria-label="Việc cần làm" value="${esc(c.followNote||"")}">
-    ${c.lost?`<span>Không chuyển đổi: ${esc(c.lostReason||"")}</span><button class="btn sm" id="lost-btn">Khôi phục</button>`:`<select id="lost-sel" class="btn sm" aria-label="Đánh dấu không chuyển đổi"><option value="">Không chuyển đổi vì…</option>${LOST.map(r=>`<option>${esc(r)}</option>`).join("")}</select>`}`;
-  $("#thead").appendChild(row);
+  const fu=followOpen(c);const row=document.createElement("div");row.className="ci-sec";
+  row.innerHTML=`<h4>Chăm sóc tiếp</h4><div class="ci-row"><span class="sub">Giai đoạn</span>${stagePill(c)}</div><label class="ci-lbl">Hẹn theo dõi <select id="fu-sel"><option value="">${fu?"Lúc "+esc(fmt(c.followAt)):"Chọn…"}</option><option value="60">Sau 1 giờ</option><option value="180">Sau 3 giờ</option><option value="am">9 giờ sáng mai</option><option value="3d">Sau 3 ngày</option>${fu?'<option value="x">Đã xong / bỏ hẹn</option>':""}</select></label>
+    <input id="fu-note" placeholder="Việc cần làm, ví dụ: gọi tư vấn giá" aria-label="Việc cần làm" value="${esc(c.followNote||"")}">
+    ${c.lost?`<div class="ci-row"><span>Không chuyển đổi: ${esc(c.lostReason||"")}</span><button class="btn sm" id="lost-btn">Khôi phục</button></div>`:`<select id="lost-sel" aria-label="Đánh dấu không chuyển đổi"><option value="">Không chuyển đổi vì…</option>${LOST.map(r=>`<option>${esc(r)}</option>`).join("")}</select>`}`;
+  $("#cinfo").appendChild(row);
   $("#fu-sel").onchange=e=>{const v=e.target.value;if(!v)return;if(v==="x"){saveChat(c.id,{followAt:null,followDone:true});return}
     const note=$("#fu-note").value.trim()||c.followNote||"Theo dõi lại khách";let t=Date.now();
     if(v==="am"){const d=new Date();d.setDate(d.getDate()+1);d.setHours(9,0,0,0);t=d.getTime()}else if(v==="3d")t+=3*DAY;else t+=(+v)*60000;
@@ -1584,7 +1726,7 @@ function renderV6(){try{
   const m30=now-30*DAY,cs=S.chats.filter(c=>(c.createdAt||0)>=m30),r=convRows([["",cs]])[0];$("#t-conv").textContent=r.chats?r.rate+"%":"—";
   const st30=satStats(m30,now+DAY);$("#t-sat").textContent=st30.avg==null?"—":st30.avg.toFixed(1)+"★";
   const cnt=f=>S.chats.filter(f).length;
-  [["cho",c=>c.status==="wait","Chưa trả lời"],["tre",overdue,"Quá hạn"],["theo",followOpen,"Cần theo dõi"]].forEach(([k,f,l])=>{const b=document.querySelector(`#filters [data-f="${k}"]`);const n=cnt(f);b.textContent=l+(n?" ("+n+")":"")});
+  [["cho",c=>c.status==="wait","Đang chờ"],["tre",overdue,"Quá hạn"],["theo",followOpen,"Theo dõi"]].forEach(([k,f,l])=>{const b=document.querySelector(`#filters [data-f="${k}"]`);const n=cnt(f);b.innerHTML=esc(l)+` <b>${n||""}</b>`});
   // pipeline (gộp theo bệnh nhân)
   const ps=patients().map(p=>({p,k:stageOf(p.appts,p.phone,p.chats.some(c=>c.lost))}));
   const nxt=(k,p)=>k==="mat"?(p.chats.find(c=>c.lost)||{}).lostReason||"":k==="hen"&&p.appts.some(a=>a.status==="vang"&&!p.appts.some(b=>b.status==="sap"))?"Lỡ hẹn: gọi dời lịch":STG[k][2];
