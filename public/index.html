@@ -1,0 +1,1507 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Phòng khám 5S · CRM</title>
+<!-- Nối trang quản trị với máy chủ: đăng nhập, đồng bộ dữ liệu mỗi 3 giây (thay cho cơ sở dữ liệu của bản mẫu). -->
+<style>
+#login{position:fixed;inset:0;z-index:1000;background:var(--bg,#f3f4f1);display:flex;align-items:center;justify-content:center;padding:16px}
+#login form{background:var(--surface,#fff);border:1px solid var(--line,#ddd);border-radius:12px;padding:24px;width:100%;max-width:360px;display:grid;gap:12px}
+#login h1{font-size:20px;margin:0}#login input{font:inherit;padding:10px 12px;border:1px solid var(--line,#ccc);border-radius:8px;background:var(--surface,#fff);color:inherit}
+#login button{font:inherit;padding:10px;border:0;border-radius:8px;background:#2E4824;color:#fff;font-weight:600;cursor:pointer}
+#login .err{color:#b3261e;font-size:13px;min-height:1em}
+</style>
+<script>
+(function(){
+  window.SERVER_MODE = true;
+  const ROLE_NAMES = {"quan-ly":"Quản lý","le-tan":"Lễ tân","bac-si":"Bác sĩ"};
+  const store = { get(k){try{return localStorage.getItem(k)}catch(e){return null}}, set(k,v){try{v==null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch(e){}} };
+  let token = store.get("crm-token"), myRole = store.get("crm-role");
+  if (myRole) store.set("role", myRole);
+  window.CRM = { role: myRole, logout(){ store.set("crm-token",null); store.set("crm-role",null); location.reload() } };
+
+  function showLogin(msg){
+    const run = () => {
+      if (document.getElementById("login")) return;
+      const box = document.createElement("div"); box.id = "login";
+      box.innerHTML = '<form><h1>Phòng khám 5S · Quản trị</h1><label for="lg-pw">Mật khẩu</label><input id="lg-pw" type="password" autocomplete="current-password" required><div class="err" id="lg-err"></div><button type="submit">Đăng nhập</button></form>';
+      document.body.appendChild(box); document.getElementById("lg-err").textContent = msg || "";
+      setTimeout(() => document.getElementById("lg-pw").focus(), 0);
+      box.querySelector("form").onsubmit = async e => {
+        e.preventDefault(); const err = document.getElementById("lg-err"); err.textContent = "Đang kiểm tra…";
+        try {
+          const r = await fetch("/api/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ password: document.getElementById("lg-pw").value }) });
+          const j = await r.json(); if (!r.ok) { err.textContent = j.error || "Không đăng nhập được"; return }
+          store.set("crm-token", j.token); store.set("crm-role", j.role); store.set("role", j.role); location.reload();
+        } catch (x) { err.textContent = "Không kết nối được máy chủ" }
+      };
+    };
+    document.body ? run() : document.addEventListener("DOMContentLoaded", run);
+  }
+
+  const colls = {}, versions = {}, listeners = {};
+  let since = 0, first = true, resolveDb, dbReady = new Promise(r => resolveDb = r);
+  const hdr = () => ({ "content-type": "application/json", authorization: "Bearer " + token });
+  async function api(path, opt) {
+    const r = await fetch(path, { ...(opt || {}), headers: hdr() });
+    if (r.status === 401) { store.set("crm-token", null); showLogin("Phiên đăng nhập đã hết, mời đăng nhập lại."); throw { code: "auth" } }
+    const j = await r.json().catch(() => ({})); if (!r.ok) throw { code: j.error || r.status }; return j;
+  }
+  function fire(k, cb) {
+    if (k.startsWith("c:")) { const m = colls[k.slice(2)] || new Map(); cb({ docs: [...m.entries()].map(([id, d]) => ({ id, data: () => d })) }) }
+    else { const [c, id] = k.slice(2).split("/"); const d = (colls[c] || new Map()).get(id); cb({ exists: !!d, data: () => d }) }
+  }
+  async function poll() {
+    try {
+      const j = await api("/api/sync?since=" + since); const changed = new Set();
+      j.docs.forEach(x => { const key = x.c + "/" + x.id, v = JSON.stringify(x.d); if (versions[key] === v) return; versions[key] = v;
+        const m = colls[x.c] || (colls[x.c] = new Map()); if (x.d === null) m.delete(x.id); else m.set(x.id, x.d); changed.add("c:" + x.c); changed.add("d:" + key) });
+      since = Math.max(since, j.now || 0);
+      Object.keys(listeners).forEach(k => { if (first || changed.has(k)) listeners[k].forEach(cb => fire(k, cb)) });
+      first = false;
+    } catch (e) { if (e && e.code === "auth") return; Object.values(listeners).flat().forEach(() => {}); }
+    setTimeout(poll, document.hidden ? 15000 : 3000);
+  }
+  const ref = (c, id) => ({
+    async set(body) { const m = colls[c] || (colls[c] = new Map()); m.set(id, { ...(m.get(id) || {}), ...body }); return api("/api/doc/" + c + "/" + encodeURIComponent(id), { method: "PUT", body: JSON.stringify(body) }) },
+    async delete() { (colls[c] || new Map()).delete(id); return api("/api/doc/" + c + "/" + encodeURIComponent(id), { method: "DELETE" }) },
+    onSnapshot(cb) { const k = "d:" + c + "/" + id; (listeners[k] = listeners[k] || []).push(cb); if (!first) fire(k, cb); return () => {} }
+  });
+  const db = {
+    collection: c => ({ doc: id => ref(c, id), onSnapshot(cb) { const k = "c:" + c; (listeners[k] = listeners[k] || []).push(cb); if (!first) fire(k, cb); return () => {} } }),
+    doc: path => { const [c, id] = path.split("/"); return ref(c, id) }
+  };
+  const user = { async id() { return "role:" + (myRole || "") }, async profiles(ids) { const o = {}; ids.forEach(i => o[i] = { name: ROLE_NAMES[String(i).slice(5)] || "Nhân viên" }); return o } };
+  window.claude = { use: async name => name === "db" ? dbReady : name === "user" ? user : null };
+
+  if (!token) showLogin(); else { resolveDb(db); poll() }
+
+  document.addEventListener("DOMContentLoaded", () => {
+    const sel = document.getElementById("role");
+    if (sel && myRole && myRole !== "quan-ly") { sel.value = myRole; sel.disabled = true }
+    const top = document.querySelector("header.top");
+    if (top && token) { const b = document.createElement("button"); b.className = "btn sm"; b.textContent = "Đăng xuất"; b.onclick = () => window.CRM.logout(); top.appendChild(b) }
+    const vs = document.getElementById("v-site");
+    if (vs) { vs.textContent = "Thử khung chat"; vs.addEventListener("click", e => { e.stopImmediatePropagation(); window.open("/demo.html", "_blank", "noopener") }, true) }
+    const o = location.origin, ec = document.getElementById("embed-code"), se = document.getElementById("site-endpoint");
+    if (ec) ec.textContent = '<script src="' + o + '/widget.js" defer></' + 'script>'; if (se) se.textContent = o + "/api/site";
+    if (token) api("/api/status").then(st => {
+      const row = (cls, tag, name, ok, how) => '<div class="chan-row"><span class="ch ' + cls + '">' + tag + '</span><div class="grow"><b>' + name + '</b><div class="sub">' + how + '</div></div><span class="pill ' + (ok ? 'p-pub">Đã kết nối' : 'p-wait">Chưa kết nối') + '</span></div>';
+      const box = document.getElementById("chan-status"); if (!box) return;
+      box.innerHTML = row("ch-web", "Web", "Khung chat trên website", true, "Địa chỉ webhook và mã nhúng ở bên dưới. Bấm \"Thử khung chat\" ở thanh trên để thử.")
+        + row("ch-fb", "FB", "Facebook Messenger", st.fb, "Webhook: " + o + "/webhook/fb · Cần FB_PAGE_TOKEN và FB_VERIFY_TOKEN (xem hướng dẫn trong README).")
+        + row("ch-zalo", "Zalo", "Zalo Official Account", st.zalo, "Webhook: " + o + "/webhook/zalo · Cần ZALO_APP_ID, ZALO_APP_SECRET, ZALO_REFRESH_TOKEN.");
+    }).catch(() => {});
+  });
+})();
+</script>
+
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: app shell — top bar with view switch; admin = sidebar + work area; visitor = mock website with floating chat */
+:root{
+  --bg:#f3f5f4; --surface:#ffffff; --surface-2:#eaefed; --line:#d5ddda;
+  --fg:#16211e; --muted:#5b6b66; --accent:#0d6b5c; --accent-fg:#ffffff; --accent-soft:#d8ece7;
+  --warn:#a35a00; --warn-soft:#fbeedb; --ok:#1d7a3a; --ok-soft:#ddf1e2; --bad:#b3261e;
+  --bubble-me:#0d6b5c; --bubble-me-fg:#fff; --bubble-them:#eaefed;
+  --font:"Be Vietnam Pro",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;
+  --r:10px;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .ch-fb,:root:not([data-theme="light"]) .ch-zalo{background:#1d2c45;color:#9cc0ff}}
+:root[data-theme="dark"] .ch-fb,:root[data-theme="dark"] .ch-zalo{background:#1d2c45;color:#9cc0ff}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0f1513; --surface:#161e1b; --surface-2:#1e2925; --line:#2b3833;
+  --fg:#e3ebe8; --muted:#93a59f; --accent:#3fb39d; --accent-fg:#06201a; --accent-soft:#173a33;
+  --warn:#f0a94a; --warn-soft:#3a2a12; --ok:#5fcf80; --ok-soft:#173222; --bad:#ff8a80;
+  --bubble-me:#2f9c87; --bubble-me-fg:#03140f; --bubble-them:#24302c; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0f1513; --surface:#161e1b; --surface-2:#1e2925; --line:#2b3833;
+  --fg:#e3ebe8; --muted:#93a59f; --accent:#3fb39d; --accent-fg:#06201a; --accent-soft:#173a33;
+  --warn:#f0a94a; --warn-soft:#3a2a12; --ok:#5fcf80; --ok-soft:#173222; --bad:#ff8a80;
+  --bubble-me:#2f9c87; --bubble-me-fg:#03140f; --bubble-them:#24302c; color-scheme:dark}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{background:var(--bg);color:var(--fg);font-family:var(--font);font-size:14px;line-height:1.5}
+button,input,textarea,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+h1,h2,h3{text-wrap:balance;margin:0;line-height:1.25}
+.top{position:sticky;top:env(safe-area-inset-top,0px);z-index:20;background:var(--surface);border-bottom:1px solid var(--line);
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:10px;
+  display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--surface)}
+.brand{font-weight:700;font-size:16px;display:flex;align-items:center;gap:8px}
+.brand .dot{width:10px;height:10px;border-radius:50%;background:var(--accent)}
+.seg{display:inline-flex;background:var(--surface-2);border-radius:999px;padding:3px;margin-left:auto}
+.seg button{border:0;background:transparent;padding:6px 14px;border-radius:999px;font-weight:500;color:var(--muted)}
+.seg button[aria-pressed="true"]{background:var(--surface);color:var(--fg);box-shadow:0 1px 2px rgba(0,0,0,.12)}
+.sync{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px}
+.sync i{width:8px;height:8px;border-radius:50%;background:var(--muted);display:inline-block}
+.sync.on i{background:var(--ok)}
+.wrap{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:16px}
+.admin{display:grid;grid-template-columns:200px 1fr;gap:16px;max-width:1280px;margin:0 auto}
+.nav{display:flex;flex-direction:column;gap:2px}
+.nav button{text-align:left;border:0;background:transparent;padding:9px 12px;border-radius:8px;color:var(--muted);font-weight:500;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.nav button[aria-current="page"]{background:var(--accent-soft);color:var(--fg)}
+.nav button:hover{color:var(--fg)}
+.badge{min-width:20px;padding:0 6px;border-radius:999px;background:var(--accent);color:var(--accent-fg);font-size:12px;text-align:center;font-variant-numeric:tabular-nums}
+.badge:empty{display:none}
+main{min-width:0}
+.sec-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:12px;flex-wrap:wrap}
+.sec-head h2{font-size:20px}
+.sub{color:var(--muted);font-size:13px}
+.tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:16px}
+.tile{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:14px}
+.tile .n{font-size:28px;font-weight:700;font-variant-numeric:tabular-nums}
+.tile .l{color:var(--muted);font-size:13px}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--r)}
+.panel>h3{font-size:14px;padding:12px 14px;border-bottom:1px solid var(--line)}
+.row{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line)}
+.row:last-child{border-bottom:0}
+.grow{flex:1;min-width:0}
+.ell{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pill{display:inline-block;font-size:12px;padding:1px 8px;border-radius:999px;font-weight:500;white-space:nowrap}
+.p-wait{background:var(--warn-soft);color:var(--warn)}
+.p-open{background:var(--accent-soft);color:var(--accent)}
+.p-done{background:var(--surface-2);color:var(--muted)}
+.p-pub{background:var(--ok-soft);color:var(--ok)}
+.btn{border:1px solid var(--line);background:var(--surface);padding:7px 12px;border-radius:8px;font-weight:500}
+.btn:hover{border-color:var(--accent)}
+.btn.pri{background:var(--accent);color:var(--accent-fg);border-color:var(--accent)}
+.btn.sm{padding:4px 10px;font-size:13px}
+.empty{padding:28px 14px;text-align:center;color:var(--muted)}
+.ex{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--warn);font-weight:600}
+/* inbox */
+.inbox{display:grid;grid-template-columns:300px 1fr;height:min(640px,calc(100vh - 150px));min-height:460px}
+.inbox .list{border-right:1px solid var(--line);overflow:auto}
+.conv{display:block;width:100%;text-align:left;border:0;background:transparent;padding:11px 14px;border-bottom:1px solid var(--line)}
+.conv[aria-current="true"]{background:var(--accent-soft)}
+.conv .t{display:flex;justify-content:space-between;gap:8px;font-weight:600}
+.conv .t time{font-weight:400;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+.conv .m{color:var(--muted);font-size:13px}
+.conv.unread .m{color:var(--fg);font-weight:500}
+.thread{display:flex;flex-direction:column;min-width:0}
+.thead{padding:10px 14px;border-bottom:1px solid var(--line);display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.msgs{flex:1;overflow:auto;padding:14px;display:flex;flex-direction:column;gap:8px}
+.msg{max-width:75%;padding:8px 12px;border-radius:14px;white-space:pre-wrap;word-wrap:break-word}
+.msg.khach{background:var(--bubble-them);align-self:flex-start;border-bottom-left-radius:4px}
+.msg.nv{background:var(--bubble-me);color:var(--bubble-me-fg);align-self:flex-end;border-bottom-right-radius:4px}
+.msg.sys{align-self:center;background:transparent;color:var(--muted);font-size:12px;padding:2px}
+.msg small{display:block;opacity:.7;font-size:11px;margin-top:2px}
+.compose{border-top:1px solid var(--line);padding:10px;display:flex;flex-direction:column;gap:8px}
+.quick{display:flex;gap:6px;flex-wrap:wrap}
+.quick button{border:1px solid var(--line);background:var(--surface-2);border-radius:999px;padding:3px 10px;font-size:12px}
+.cin{display:flex;gap:8px}
+.cin textarea{flex:1;min-width:0;resize:none;border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--bg);height:42px}
+.back{display:none}
+.ch{display:inline-block;font-size:11px;font-weight:600;padding:0 6px;border-radius:4px;margin-right:6px;vertical-align:1px}
+.ch-web{background:var(--accent-soft);color:var(--accent)}
+.ch-fb{background:#dbe7fb;color:#1b4fb0}
+.ch-zalo{background:#d9eefc;color:#0068a8}
+.ch-phone{background:var(--surface-2);color:var(--fg)}
+.role-sel{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px}.role-sel select{border:1px solid var(--line);border-radius:6px;background:var(--surface);padding:2px 6px}
+#script-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}@media (max-width:860px){#script-list{grid-template-columns:1fr}}
+.filters{display:flex;gap:6px;padding:10px 14px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.filters button{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:2px 10px;font-size:12px}
+.filters button[aria-pressed="true"]{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+.chan-row{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.chan-row:last-child{border-bottom:0}
+.pipe{display:grid;grid-template-columns:repeat(6,minmax(160px,1fr));gap:10px;overflow-x:auto;padding-bottom:6px}
+.pcol{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:10px;min-width:0}
+.pcard{display:block;width:100%;text-align:left;border:1px solid var(--line);border-radius:8px;padding:8px;margin-top:8px;background:var(--surface-2);cursor:pointer;font:inherit;color:inherit}
+.pcard:hover{border-color:var(--accent)}
+.suggest{display:flex;gap:8px;align-items:flex-start;padding:8px 10px;border:1px dashed var(--accent);border-radius:8px;margin-bottom:8px;font-size:13px}
+.suggest #sg-text{flex:1;min-width:0}
+.late{color:var(--bad);font-weight:600;font-size:12px;white-space:nowrap}
+.auto-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.auto-card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:14px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.auto-card h3{font-size:15px;display:flex;align-items:center;gap:8px}
+.auto-card h3 input{width:18px;height:18px;accent-color:var(--accent)}
+.auto-card .stat{font-size:12px;color:var(--accent);font-weight:600}
+.inl{display:flex;gap:10px;flex-wrap:wrap}.inl .f{flex:1;min-width:120px}
+.log{max-height:320px;overflow:auto}
+.chart text{fill:var(--muted);font-size:11px;font-family:var(--font)}
+.chart .bar{fill:var(--accent)}.chart .bar2{fill:var(--warn)}.chart .grid{stroke:var(--line)}
+.wg-book{border-top:1px solid var(--line);padding:10px;display:flex;flex-direction:column;gap:8px;max-height:260px;overflow:auto}
+.wg-book .quick button[aria-pressed="true"]{background:var(--wg,var(--accent));color:#fff;border-color:transparent}
+.wg .msg .quick button{background:var(--surface);color:var(--fg)}
+@media (max-width:860px){.auto-grid{grid-template-columns:1fr}}
+/* table */
+.tbl-wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{text-align:left;padding:10px 14px;border-bottom:1px solid var(--line);white-space:nowrap}
+th{color:var(--muted);font-weight:500;font-size:12px;text-transform:uppercase;letter-spacing:.04em}
+td.num{font-variant-numeric:tabular-nums}
+/* forms */
+.form{display:grid;gap:12px;padding:14px}
+.f label{display:block;font-size:13px;color:var(--muted);margin-bottom:4px}
+.f input,.f textarea,.f select{width:100%;border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--bg)}
+.f textarea{min-height:80px;resize:vertical}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}.two>*{min-width:0}
+.chk{display:flex;align-items:center;gap:8px}
+pre.code{font-family:var(--mono);font-size:12px;background:var(--surface-2);border-radius:8px;padding:12px;overflow-x:auto;margin:0}
+.note{font-size:13px;color:var(--muted);background:var(--surface-2);border-radius:8px;padding:10px 12px}
+/* visitor site */
+.site{max-width:1080px;margin:0 auto;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
+.site-nav{display:flex;align-items:center;gap:18px;padding:14px 20px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.site-nav b{font-size:17px}
+.site-nav a{color:var(--muted);text-decoration:none}
+.site-hero{padding:48px 20px;background:var(--accent-soft)}
+.site-hero h1{font-size:clamp(24px,4vw,36px);max-width:22ch}
+.site-hero p{max-width:55ch;color:var(--muted)}
+.site-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;padding:20px}
+.site-cards div{border:1px solid var(--line);border-radius:8px;padding:14px}
+.demo-tag{text-align:center;color:var(--muted);font-size:12px;margin:8px 0 0}
+/* widget */
+.wg-btn{position:fixed;right:calc(20px + env(safe-area-inset-right,0px));bottom:calc(20px + env(safe-area-inset-bottom,0px));z-index:30;
+  width:58px;height:58px;border-radius:50%;border:0;background:var(--wg,var(--accent));color:#fff;box-shadow:0 6px 20px rgba(0,0,0,.25);display:grid;place-items:center}
+.wg-btn svg{width:26px;height:26px}
+.wg{position:fixed;right:calc(20px + env(safe-area-inset-right,0px));bottom:calc(90px + env(safe-area-inset-bottom,0px));z-index:30;width:min(360px,calc(100vw - 32px));
+  height:min(520px,calc(100vh - 140px));background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:0 12px 40px rgba(0,0,0,.25);display:flex;flex-direction:column;overflow:hidden}
+.wg-h{background:var(--wg,var(--accent));color:#fff;padding:12px 14px}
+.wg-h b{display:block}
+.wg-h span{font-size:12px;opacity:.9}
+.wg .msgs .msg.nv{background:var(--bubble-them);color:var(--fg);align-self:flex-start;border-bottom-left-radius:4px;border-bottom-right-radius:14px}
+.wg .msgs .msg.khach{background:var(--wg,var(--bubble-me));color:#fff;align-self:flex-end;border-bottom-right-radius:4px;border-bottom-left-radius:14px}
+.wg-alt{display:flex;gap:6px;padding:0 10px 8px;flex-wrap:wrap}
+.wg-alt span{font-size:12px;border:1px solid var(--line);border-radius:999px;padding:2px 10px;color:var(--muted)}
+@media (max-width:860px){
+  .admin{grid-template-columns:1fr}
+  .nav{flex-direction:row;overflow-x:auto;gap:4px}
+  .nav button{white-space:nowrap}
+  .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .inbox{grid-template-columns:1fr}
+  .inbox.has-sel .list{display:none}
+  .inbox:not(.has-sel) .thread{display:none}
+  .inbox .list{border-right:0}
+  .back{display:inline-block}
+  .two,.site-cards{grid-template-columns:1fr}
+}
+@media (prefers-reduced-motion:no-preference){.msg{animation:in .18s ease-out}@keyframes in{from{transform:translateY(4px);opacity:.4}}}
+</style>
+
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="dot"></span>Phòng khám 5S</div>
+  <div class="sync" id="sync"><i></i><span>Đang kết nối…</span></div>
+  <label class="role-sel">Vai trò <select id="role"><option value="quan-ly">Quản lý</option><option value="le-tan">Lễ tân</option><option value="bac-si">Bác sĩ</option></select></label>
+  <div class="seg" role="group" aria-label="Chế độ xem">
+    <button id="v-admin" aria-pressed="true">Quản trị</button>
+    <button id="v-site" aria-pressed="false">Xem như khách</button>
+  </div>
+</header>
+
+<div class="wrap" id="admin-view">
+  <div class="admin">
+    <nav class="nav" aria-label="Mục quản trị">
+      <button data-tab="tong-quan" aria-current="page">Tổng quan</button>
+      <button data-tab="tu-van">Tư vấn trực tiếp <span class="badge" id="b-wait"></span></button>
+      <button data-tab="lich-hen">Lịch hẹn &amp; nhắc <span class="badge" id="b-due"></span></button>
+      <button data-tab="phieu">Phễu &amp; chăm sóc <span class="badge" id="b-todo"></span></button>
+      <button data-tab="khuyen-mai">Khuyến mãi</button>
+      <button data-tab="khach-hang">Bệnh nhân</button>
+      <button data-tab="kich-ban">Kịch bản trả lời</button>
+      <button data-tab="tu-dong">Tự động hoá</button>
+      <button data-tab="bao-cao">Báo cáo</button>
+      <button data-tab="cai-dat">Cài đặt chat</button>
+      <button data-tab="bao-mat">Bảo mật &amp; phân quyền</button>
+    </nav>
+    <main>
+      <!-- Tổng quan -->
+      <section data-pane="tong-quan">
+        <div class="sec-head"><h2>Tổng quan</h2><span class="sub" id="today"></span></div>
+        <div class="tiles">
+          <div class="tile"><div class="n" id="t-wait">0</div><div class="l">Khách đang chờ trả lời</div></div>
+          <div class="tile"><div class="n" id="t-today">0</div><div class="l">Cuộc tư vấn hôm nay</div></div>
+          <div class="tile"><div class="n" id="t-leads">0</div><div class="l">Khách để lại SĐT</div></div>
+          <div class="tile"><div class="n" id="t-appt">0</div><div class="l">Lịch hẹn hôm nay</div></div>
+          <div class="tile"><div class="n" id="t-due">0</div><div class="l">Lịch cần gửi nhắc</div></div>
+          <div class="tile"><div class="n" id="t-pages">0</div><div class="l">Trang đang đăng</div></div>
+          <div class="tile"><div class="n" id="t-late">0</div><div class="l">Tin quá hạn trả lời</div></div>
+          <div class="tile"><div class="n" id="t-conv">—</div><div class="l">Khách nhắn đã đến khám (30 ngày)</div></div>
+          <div class="tile"><div class="n" id="t-sat">—</div><div class="l">Hài lòng sau khám (30 ngày)</div></div>
+        </div>
+        <div class="panel" style="margin-bottom:12px"><h3>Việc cần làm ngay <span id="todo-n"></span></h3><div id="ov-todo"></div></div>
+        <div class="panel"><h3>Cần trả lời ngay</h3><div id="ov-list"></div></div>
+        <div class="panel" style="margin-top:12px"><h3>Cần gọi điện xác nhận lịch</h3><div id="ov-call"></div></div>
+      </section>
+      <!-- Tư vấn -->
+      <section data-pane="tu-van" hidden>
+        <div class="sec-head"><h2>Tư vấn trực tiếp</h2><span class="sub">Tin nhắn từ website, Facebook Messenger và Zalo về chung một chỗ</span></div>
+        <div class="panel inbox" id="inbox">
+          <div class="list"><div class="filters" id="filters"><button data-f="all" aria-pressed="true">Tất cả</button><button data-f="web" aria-pressed="false">Website</button><button data-f="fb" aria-pressed="false">Facebook</button><button data-f="zalo" aria-pressed="false">Zalo</button><button data-f="cho" aria-pressed="false">Chưa trả lời</button><button data-f="tre" aria-pressed="false">Quá hạn</button><button data-f="theo" aria-pressed="false">Cần theo dõi</button></div><div id="conv-list"></div></div>
+          <div class="thread">
+            <div class="thead" id="thead"></div>
+            <div class="msgs" id="admin-msgs"><div class="empty">Chọn một cuộc trò chuyện bên trái.</div></div>
+            <div class="compose" id="compose" hidden>
+              <div class="suggest" id="suggest" hidden><span class="sub">Gợi ý:</span><span id="sg-text"></span><button class="btn sm" type="button" id="sg-use">Dùng</button></div>
+              <div class="quick" id="quick"></div>
+              <div class="cin">
+                <textarea id="reply" placeholder="Nhập câu trả lời… (Enter để gửi, Shift+Enter xuống dòng)"></textarea>
+                <button class="btn pri" id="send">Gửi</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+      <!-- Lịch hẹn -->
+      <section data-pane="lich-hen" hidden>
+        <div class="sec-head"><h2>Lịch hẹn &amp; nhắc khách</h2><button class="btn pri" id="new-appt">Thêm lịch hẹn</button></div>
+        <div class="panel" id="appt-form-panel" hidden style="margin-bottom:12px">
+          <h3 id="af-title">Thêm lịch hẹn</h3>
+          <form class="form" id="appt-form">
+            <div class="two">
+              <div class="f"><label for="af-cust">Chọn từ khách đã chat (tuỳ chọn)</label><select id="af-cust"></select></div>
+              <div class="f"><label for="af-name">Tên khách</label><input id="af-name" required></div>
+            </div>
+            <div class="two">
+              <div class="f"><label for="af-type">Loại</label><select id="af-type"><option value="hen">Lịch hẹn</option><option value="tai-kham">Tái khám</option></select></div>
+              <div class="f"><label for="af-time">Thời gian</label><input id="af-time" type="datetime-local" required></div>
+            </div>
+            <div class="two">
+              <div class="f"><label for="af-svc">Dịch vụ / nội dung</label><input id="af-svc" list="af-svc-list" placeholder="Khám tổng quát"><datalist id="af-svc-list"></datalist></div>
+              <div class="f"><label for="af-remind">Nhắc khách trước</label><select id="af-remind"><option value="1440">1 ngày</option><option value="120">2 giờ</option><option value="60">1 giờ</option><option value="0">Không nhắc</option></select></div>
+            </div>
+            <div class="two"><div class="f"><label for="af-doc">Bác sĩ</label><select id="af-doc"></select></div><div class="f"><label for="af-note">Ghi chú</label><input id="af-note"></div></div>
+            <div class="late" id="af-err" role="alert"></div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn pri" type="submit">Lưu</button><button class="btn" type="button" id="af-cancel">Huỷ</button><button class="btn" type="button" id="af-del" style="margin-left:auto;color:var(--bad)">Xoá lịch</button></div>
+          </form>
+        </div>
+        <div class="panel" style="margin-bottom:12px"><h3>Cần gửi nhắc ngay</h3><div id="due-list"></div></div>
+        <div class="panel" style="margin-bottom:12px"><h3>Cần gọi điện xác nhận (khách chưa trả lời tin nhắc)</h3><div id="call-list"></div></div>
+        <div class="panel">
+          <div class="filters" id="appt-filters"><button data-af="sap" aria-pressed="true">Sắp tới</button><button data-af="tai-kham" aria-pressed="false">Tái khám</button><button data-af="done" aria-pressed="false">Đã xong</button></div>
+          <div id="appt-list"></div>
+        </div>
+        <div class="panel" style="margin-top:12px"><h3>Danh sách chờ (có người huỷ thì tự mời người kế tiếp)</h3>
+          <form class="form" id="wl-form" style="border-bottom:1px solid var(--line)"><div class="inl">
+            <div class="f"><label for="wl-cust">Bệnh nhân</label><select id="wl-cust" required></select></div>
+            <div class="f"><label for="wl-svc">Dịch vụ</label><input id="wl-svc" list="wl-svc-list"><datalist id="wl-svc-list"></datalist></div>
+            <div class="f"><label for="wl-note">Mong muốn</label><input id="wl-note" placeholder="Buổi sáng, càng sớm càng tốt"></div></div>
+            <div><button class="btn sm pri" type="submit">Thêm vào danh sách chờ</button></div></form>
+          <div id="wait-list"></div></div>
+        <p class="note" style="margin-top:12px">Khi bật "Tự nhắc và xác nhận" (mục Tự động hoá), tin nhắc tự gửi đúng giờ kèm nút Xác nhận / Dời lịch. Khách không trả lời sau vài giờ sẽ hiện ở "Cần gọi điện". Việc tự động chạy trên máy chủ 24/7.</p>
+      </section>
+      <!-- Phễu -->
+      <section data-pane="phieu" hidden>
+        <div class="sec-head"><h2>Phễu khách &amp; chăm sóc</h2><span class="sub">Mỗi bệnh nhân đang ở bước nào và việc tiếp theo cần làm</span></div>
+        <div class="pipe" id="pipe"></div>
+        <div class="two" style="margin-top:12px">
+          <div class="panel"><h3>Hẹn theo dõi, gọi lại</h3><div id="fu-list"></div></div>
+          <div class="panel"><h3>Phản hồi chưa hài lòng (quản lý xử lý)</h3><div id="iss-list"></div></div>
+        </div>
+        <div class="panel" style="margin-top:12px"><h3>Hài lòng sau khám và đánh giá Google (30 ngày)</h3><div id="sat-box" style="padding:12px 14px"></div></div>
+      </section>
+      <!-- Khuyến mãi -->
+      <section data-pane="khuyen-mai" hidden>
+        <div class="sec-head"><h2>Chương trình khuyến mãi</h2><button class="btn pri" id="new-camp">Soạn tin khuyến mãi</button></div>
+        <div class="panel" id="camp-form-panel" hidden style="margin-bottom:12px">
+          <h3 id="cf-title">Soạn tin khuyến mãi</h3>
+          <form class="form" id="camp-form">
+            <div class="f"><label for="cf-name">Tên chương trình</label><input id="cf-name" required placeholder="Ưu đãi tháng 12"></div>
+            <div class="f"><label for="cf-msg">Nội dung tin nhắn (dùng {ten} để chèn tên khách)</label><textarea id="cf-msg" required></textarea></div>
+            <div class="two">
+              <div class="f"><label for="cf-aud">Gửi tới</label><select id="cf-aud"><option value="all">Tất cả khách</option><option value="seg-moi">Khách mới</option><option value="seg-quen">Khách quen</option><option value="seg-vip">Khách VIP</option><option value="web">Khách từ website</option><option value="fb">Khách Facebook</option><option value="zalo">Khách Zalo</option><option value="phone">Khách có số điện thoại</option></select></div>
+              <div class="f"><label for="cf-when">Hẹn giờ gửi (bỏ trống nếu gửi tay)</label><input id="cf-when" type="datetime-local"></div>
+            </div>
+            <div class="f"><label for="cf-exp">Ưu đãi hết hạn lúc (để tự nhắc khách trước khi hết hạn)</label><input id="cf-exp" type="datetime-local"></div>
+            <div class="late" id="cf-warn"></div>
+            <div class="sub" id="cf-count"></div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn pri" type="submit">Lưu</button><button class="btn" type="button" id="cf-cancel">Huỷ</button><button class="btn" type="button" id="cf-del" style="margin-left:auto;color:var(--bad)">Xoá</button></div>
+          </form>
+        </div>
+        <div class="panel" id="camp-list"></div>
+        <p class="note" style="margin-top:12px">Lưu ý khi làm bản thật: Facebook chỉ cho Fanpage nhắn tự do trong 24 giờ kể từ tin cuối của khách, nên tin khuyến mãi qua Messenger bị giới hạn. Zalo OA có giới hạn và tính phí với tin gửi chủ động. Mình sẽ kiểm tra chi tiết khi nối thật.</p>
+      </section>
+      <!-- Bệnh nhân -->
+      <section data-pane="khach-hang" hidden>
+        <div class="sec-head"><h2>Bệnh nhân</h2><span class="sub">Gộp theo số điện thoại từ mọi kênh: website, Facebook, Zalo, gọi điện</span></div>
+        <div class="panel" id="prof" hidden style="margin-bottom:12px"></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><input id="pt-search" class="btn" placeholder="Tìm theo tên, số điện thoại, dịch vụ…" style="flex:1;min-width:200px"><button class="btn pri" id="pt-new">Thêm bệnh nhân gọi điện</button></div>
+        <form class="panel form" id="pt-new-form" hidden style="margin-bottom:12px">
+          <div class="two"><div class="f"><label for="pn-name">Họ tên</label><input id="pn-name" required></div><div class="f"><label for="pn-phone">Số điện thoại</label><input id="pn-phone" inputmode="tel" required></div></div>
+          <div class="f"><label for="pn-note">Nội dung cuộc gọi</label><input id="pn-note"></div>
+          <label class="chk"><input type="checkbox" id="pn-consent"> Bệnh nhân đồng ý nhận tin ưu đãi</label>
+          <div><button class="btn pri" type="submit">Tạo hồ sơ</button></div>
+        </form>
+        <div class="panel tbl-wrap"><table>
+          <thead><tr><th>Bệnh nhân</th><th>Kênh</th><th>Điện thoại</th><th>Nhóm</th><th>Thẻ dịch vụ</th><th>Lần đến</th><th>Lần khám cuối</th><th>Nhận ưu đãi</th><th></th></tr></thead>
+          <tbody id="cust"></tbody></table></div>
+      </section>
+      <!-- Kịch bản -->
+      <section data-pane="kich-ban" hidden>
+        <div class="sec-head"><h2>Kịch bản trả lời</h2><button class="btn pri" id="sc-new">Thêm nhóm câu hỏi</button></div>
+        <p class="note" style="margin:0 0 12px">Trợ lý chỉ trả lời câu hỏi đơn giản, không chẩn đoán, không kê đơn, và luôn mời người bệnh đến khám. Tin có dấu hiệu nguy hiểm được xét trước tiên. Bản đầy đủ để duyệt: <a href="https://claude.ai/artifact/2KaAXLxgGCtd8mEnMEsgdz" target="_blank" rel="noopener">Kịch bản trả lời tự động cho người bệnh</a>.</p>
+        <div class="two" style="margin-bottom:12px">
+          <form class="panel" id="info-form"><h3>Thông tin phòng khám dùng trong câu trả lời</h3><div class="form">
+            <div class="f"><label for="i-gia">{gia_kham} Phí khám ban đầu</label><input id="i-gia"></div>
+            <div class="f"><label for="i-dc">{dia_chi} Địa chỉ</label><input id="i-dc"></div>
+            <div class="f"><label for="i-bh">{bao_hiem} Bảo hiểm</label><textarea id="i-bh" style="min-height:60px"></textarea></div>
+            <div class="f"><label for="i-bs">{bac_si} Giới thiệu bác sĩ</label><textarea id="i-bs" style="min-height:60px"></textarea></div>
+            <div><button class="btn pri" type="submit">Lưu thông tin</button> <span class="sub" id="i-saved"></span></div></div></form>
+          <div class="panel"><h3>Hỏi thử trợ lý</h3><div class="form">
+            <div class="cin"><input id="sc-test" class="btn" style="flex:1;min-width:0;text-align:left" placeholder="Ví dụ: răng em đau quá uống thuốc gì"><button class="btn pri" type="button" id="sc-test-btn">Hỏi</button></div>
+            <div id="sc-test-out" class="sub">Gõ một câu như người bệnh hay hỏi để xem trợ lý chọn kịch bản nào và trả lời ra sao.</div></div></div>
+        </div>
+        <p class="note" id="sc-default-note" style="margin:0 0 12px">Đang dùng bộ kịch bản mẫu. Bấm Lưu ở bất kỳ nhóm nào để lưu cả bộ và bắt đầu chỉnh sửa.</p>
+        <div id="script-list"></div>
+      </section>
+      <!-- Tự động hoá -->
+      <section data-pane="tu-dong" hidden>
+        <div class="sec-head"><h2>Tự động hoá</h2><span class="sub">Bật tắt từng việc, chỉnh câu chữ rồi bấm Lưu ở cuối trang</span></div>
+        <p class="note" style="margin:0 0 12px">Các việc tự động chạy trên máy chủ mỗi 2 phút, 24/7, kể cả khi không ai mở app. Gọi lại khách cũ và chúc sinh nhật chạy lúc 9 giờ sáng mỗi ngày.</p>
+        <form id="auto-form">
+        <div class="auto-grid">
+          <div class="auto-card"><h3><input type="checkbox" data-set="a_book" id="a_book" aria-label="Bật">1. Khách tự đặt lịch qua chat</h3>
+            <div class="sub">Khung chat có nút "Đặt lịch hẹn": khách chọn dịch vụ, ngày, giờ trống. Lịch tự vào hệ thống.</div>
+            <div class="inl"><div class="f"><label for="a_open">Mở cửa</label><input id="a_open" type="time" data-set="open"></div><div class="f"><label for="a_close">Đóng cửa</label><input id="a_close" type="time" data-set="close"></div><div class="f"><label for="a_open2">Cuối tuần mở</label><input id="a_open2" type="time" data-set="open2"></div><div class="f"><label for="a_close2">Cuối tuần đóng</label><input id="a_close2" type="time" data-set="close2"></div>
+            <div class="f"><label for="a_slot">Mỗi lượt</label><select id="a_slot" data-set="slotMin" data-num="1"><option value="15">15 phút</option><option value="30">30 phút</option><option value="60">60 phút</option></select></div></div>
+            <div class="f"><label for="a_svc">Dịch vụ | các mốc tái khám tính từ lần khám (ngày, cách nhau dấu phẩy, 0 = không tái khám)</label><textarea id="a_svc" data-set="services"></textarea></div>
+            <div class="f"><label for="a_doc">Bác sĩ | dịch vụ bác sĩ làm (bỏ trống = làm tất cả)</label><textarea id="a_doc" data-set="doctors" style="min-height:60px"></textarea></div>
+            <div class="stat" id="st-book"></div></div>
+          <div class="auto-card"><h3><input type="checkbox" data-set="a_remind" id="a_remind" aria-label="Bật">2. Tự nhắc và xác nhận lịch</h3>
+            <div class="sub">Tự gửi tin nhắc đúng giờ, kèm nút Xác nhận và Dời lịch. Khách không trả lời thì báo nhân viên gọi điện.</div>
+            <div class="inl"><div class="f"><label for="a_r1">Nhắc lần 1 trước</label><select id="a_r1" data-set="a_r1" data-num="1"><option value="1440">1 ngày</option><option value="720">12 giờ</option></select></div>
+            <div class="f"><label for="a_r2">Nhắc lần 2 trước</label><select id="a_r2" data-set="a_r2" data-num="1"><option value="120">2 giờ</option><option value="60">1 giờ</option><option value="0">Không nhắc lần 2</option></select></div></div>
+            <div class="f"><label for="a_callH">Báo gọi điện nếu khách không trả lời sau (giờ)</label><input id="a_callH" type="number" min="1" data-set="a_callH" data-num="1"></div>
+            <label class="chk"><input type="checkbox" data-set="a_waitlist" id="a_waitlist"> Có người huỷ thì tự mời người trong danh sách chờ</label>
+            <div class="stat" id="st-remind"></div></div>
+          <div class="auto-card"><h3>3. Trợ lý trả lời tự động</h3>
+            <div class="f"><label for="a_bot">Khi nào trả lời</label><select id="a_bot" data-set="a_bot"><option value="ngoai-gio">Chỉ ngoài giờ làm việc</option><option value="luon">Luôn trả lời câu hỏi thường gặp</option><option value="tat">Tắt</option></select></div>
+            <div class="sub">Câu trả lời lấy từ mục Kịch bản trả lời. Tin có dấu hiệu khẩn cấp luôn được trả lời ngay, kể cả trong giờ. Khách bấm "Gặp nhân viên" hoặc nhân viên đã vào trả lời thì trợ lý tự dừng.</div>
+            <div><button class="btn sm" type="button" onclick="document.querySelector('[data-tab=kich-ban]').click()">Mở Kịch bản trả lời</button></div>
+            <div class="stat" id="st-bot"></div></div>
+          <div class="auto-card"><h3><input type="checkbox" data-set="a_assign" id="a_assign" aria-label="Bật">4. Tự chia chat cho nhân viên</h3>
+            <div class="sub">Khách mới được giao cho nhân viên đang ít khách nhất (danh sách nhân viên ở Cài đặt chat).</div>
+            <div class="f"><label for="a_wait">Cảnh báo khi khách chờ quá (phút)</label><input id="a_wait" type="number" min="1" data-set="a_waitMin" data-num="1"></div>
+            <div class="stat" id="st-assign"></div></div>
+          <div class="auto-card"><h3><input type="checkbox" data-set="a_care" id="a_care" aria-label="Bật">5. Chăm sóc sau hẹn</h3>
+            <div class="inl"><div class="f"><label for="a_careH">Hỏi thăm sau (giờ)</label><input id="a_careH" type="number" min="1" data-set="a_careH" data-num="1"></div><div class="f"><label for="a_review">Link đánh giá Google Maps</label><input id="a_review" data-set="a_review" placeholder="https://g.page/r/…/review"></div></div>
+            <div class="f"><label for="a_careMsg">Tin hỏi thăm ({ten}, {dichvu})</label><textarea id="a_careMsg" data-set="a_careMsg"></textarea></div>
+            <label class="chk"><input type="checkbox" data-set="a_follow" id="a_follow"> Tự tạo lịch tái khám theo phác đồ của dịch vụ khi khách đã đến</label>
+            <label class="chk"><input type="checkbox" data-set="a_survey" id="a_survey"> Gửi khảo sát hài lòng (chấm 1 đến 5) cùng tin hỏi thăm</label>
+            <div class="inl"><div class="f"><label for="rv_min">Mời đánh giá Google khi chấm từ</label><select id="rv_min" data-set="rv_min" data-num="1"><option value="4">4 sao</option><option value="5">5 sao</option></select></div>
+            <div class="f"><label for="rv_mode">Khách chấm thấp hơn</label><select id="rv_mode" data-set="rv_mode"><option value="sau-xu-ly">Quản lý xử lý xong mới gửi link (khuyên dùng)</option><option value="chi-hai-long">Không gửi link</option></select></div></div>
+            <div class="sub">Khách chấm thấp được hỏi góp ý, chuyển quản lý, quá 24 giờ chưa xử lý sẽ báo lại. Lấy link: Google Business Profile → "Nhận thêm bài đánh giá" (Ask for reviews). Google không cho phép chỉ mời khách hài lòng, nên mặc định khách chưa hài lòng vẫn được mời sau khi đã xử lý.</div>
+            <div class="stat" id="st-care"></div></div>
+          <div class="auto-card"><h3><input type="checkbox" data-set="a_winback" id="a_winback" aria-label="Bật">6. Gọi lại khách cũ</h3>
+            <div class="f"><label for="a_wbDays">Khách không quay lại sau (ngày)</label><input id="a_wbDays" type="number" min="7" data-set="a_winbackDays" data-num="1"></div>
+            <div class="f"><label for="a_wbMsg">Tin nhắn kèm ưu đãi ({ten})</label><textarea id="a_wbMsg" data-set="a_winbackMsg"></textarea></div>
+            <div class="stat" id="st-winback"></div></div>
+          <div class="auto-card"><h3><input type="checkbox" data-set="a_bday" id="a_bday" aria-label="Bật">7. Sinh nhật và ưu đãi sắp hết hạn</h3>
+            <div class="f"><label for="a_bdayMsg">Tin chúc sinh nhật ({ten}). Ngày sinh nhập trong từng cuộc chat.</label><textarea id="a_bdayMsg" data-set="a_bdayMsg"></textarea></div>
+            <label class="chk"><input type="checkbox" data-set="a_expiry" id="a_expiry"> Nhắc khách trước khi ưu đãi hết hạn</label>
+            <label class="chk"><input type="checkbox" data-set="a_needConsent" id="a_needConsent"> Chỉ gửi khuyến mãi, gọi lại, sinh nhật cho người đã đồng ý nhận tin</label>
+            <div class="f"><label for="a_expDays">Nhắc trước (ngày)</label><input id="a_expDays" type="number" min="1" data-set="a_expiryDays" data-num="1"></div>
+            <div class="stat" id="st-bday"></div></div>
+          <div class="auto-card"><h3>8. Phân nhóm khách</h3>
+            <div class="sub">Khách mới: chưa đến lần nào hoặc 1 lần. Khách quen: từ 2 lần. VIP: từ số lần dưới đây, hoặc bạn tự đánh dấu.</div>
+            <div class="f"><label for="a_vip">Số lần đến để thành VIP</label><input id="a_vip" type="number" min="2" data-set="a_vipMin" data-num="1"></div>
+            <div class="stat" id="st-seg"></div></div>
+          <div class="auto-card"><h3>9. Báo cáo hằng ngày</h3>
+            <div class="sub">Xem ở mục Báo cáo: số chat, lịch hẹn, tỉ lệ khách không đến, tỉ lệ xác nhận. Bấm Sao chép ở cuối trang Báo cáo để gửi tóm tắt cuối ngày.</div>
+            <div><button class="btn sm" type="button" id="go-report">Mở báo cáo</button></div></div>
+          <div class="auto-card"><h3><input type="checkbox" data-set="a_hold" id="a_hold" aria-label="Bật">10. Không để sót tin nhắn</h3>
+            <div class="sub">Trong giờ làm việc: khách nhắn mà chưa ai trả lời thì tự giao nhân viên, gửi tin giữ chân, quá hạn thì báo quản lý và đẩy lên đầu "Việc cần làm".</div>
+            <div class="inl"><div class="f"><label for="sla1">Gửi tin giữ chân sau (phút)</label><input id="sla1" type="number" min="1" data-set="sla1" data-num="1"></div><div class="f"><label for="sla2">Báo quản lý nếu chờ quá (phút)</label><input id="sla2" type="number" min="2" data-set="sla2" data-num="1"></div></div>
+            <div class="f"><label for="holdMsg">Tin giữ chân ({ten})</label><textarea id="holdMsg" data-set="holdMsg"></textarea></div>
+            <label class="chk"><input type="checkbox" data-set="sound" id="sound"> Đổ chuông khi có tin nhắn mới hoặc tin quá hạn</label>
+            <div class="stat" id="st-sla"></div></div>
+          <div class="auto-card"><h3><input type="checkbox" data-set="a_nudge" id="a_nudge" aria-label="Bật">11. Bám đuổi khách chưa đặt lịch</h3>
+            <div class="sub">Khách đã hỏi nhưng im lặng: tự nhắn mời đặt lịch kèm giờ còn trống (trong 24 giờ, đúng quy định Facebook). Vẫn chưa đặt thì tạo việc gọi lại cho lễ tân.</div>
+            <div class="inl"><div class="f"><label for="nudge1H">Nhắn mời sau (giờ)</label><input id="nudge1H" type="number" min="1" data-set="nudge1H" data-num="1"></div><div class="f"><label for="nudge2H">Tạo việc gọi lại sau tiếp (giờ)</label><input id="nudge2H" type="number" min="1" data-set="nudge2H" data-num="1"></div></div>
+            <div class="f"><label for="nudgeMsg">Tin mời đặt lịch ({ten})</label><textarea id="nudgeMsg" data-set="nudgeMsg"></textarea></div>
+            <label class="chk"><input type="checkbox" data-set="a_noshow" id="a_noshow"> Khách lỡ hẹn: nhắn hỏi thăm, mời dời lịch và tạo việc gọi lại</label>
+            <div class="f"><label for="noshowMsg">Tin cho khách lỡ hẹn ({ten}, {gio}, {dichvu})</label><textarea id="noshowMsg" data-set="noshowMsg"></textarea></div>
+            <div class="stat" id="st-nudge"></div></div>
+        </div>
+        <div style="margin-top:12px"><button class="btn pri" type="submit">Lưu cài đặt tự động</button> <span class="sub" id="a-saved"></span></div>
+        </form>
+        <div class="panel" style="margin-top:12px"><h3>Nhật ký tự động</h3><div class="log" id="auto-log"></div></div>
+      </section>
+      <!-- Báo cáo -->
+      <section data-pane="bao-cao" hidden>
+        <div class="sec-head"><h2>Báo cáo</h2>
+          <div class="filters" id="rep-range" style="border:0;padding:0"><button data-r="1" aria-pressed="true">Hôm nay</button><button data-r="7" aria-pressed="false">7 ngày</button><button data-r="30" aria-pressed="false">30 ngày</button></div></div>
+        <div class="tiles" id="rep-tiles"></div>
+        <div class="panel" style="margin-bottom:12px"><h3>7 ngày gần nhất</h3><div style="padding:12px 14px;overflow-x:auto" id="rep-chart"></div></div>
+        <div class="panel" style="margin-bottom:12px"><h3>Phễu chuyển đổi (người nhắn trong kỳ)</h3><div style="padding:12px 14px"><div id="rep-funnel"></div><div class="sub" id="rep-extra"></div></div></div>
+        <div class="panel" style="margin-bottom:12px"><h3>Hài lòng sau khám, đánh giá Google, tốc độ trả lời</h3><div id="rep-sat" style="padding:12px 14px"></div></div>
+        <div class="two" style="margin-bottom:12px"><div class="panel"><h3>Theo kênh</h3><div id="rep-ch"></div></div><div class="panel"><h3>Theo nguồn, chiến dịch quảng cáo</h3><div id="rep-src"></div></div></div>
+        <div class="two" style="margin-bottom:12px"><div class="panel"><h3>Hiệu quả nhân viên tư vấn</h3><div id="rep-staff"></div></div><div class="panel"><h3>Hiệu quả kịch bản trả lời</h3><div id="rep-script"></div></div></div>
+        <div class="panel"><h3>Tóm tắt cuối ngày</h3><div class="form"><pre class="code" id="rep-text" style="white-space:pre-wrap"></pre><div><button class="btn sm" type="button" id="rep-copy">Sao chép</button> <span class="sub" id="rep-copied"></span></div></div></div>
+      </section>
+      <!-- Nội dung -->
+      <section data-pane="noi-dung" hidden>
+        <div class="sec-head"><h2>Nội dung trang</h2><button class="btn pri" id="new-page">Thêm trang</button></div>
+        <div class="panel" id="page-form-panel" hidden style="margin-bottom:12px">
+          <h3 id="pf-title">Thêm trang</h3>
+          <form class="form" id="page-form">
+            <div class="two">
+              <div class="f"><label for="pf-name">Tiêu đề</label><input id="pf-name" required></div>
+              <div class="f"><label for="pf-slug">Đường dẫn</label><input id="pf-slug" placeholder="/gioi-thieu"></div>
+            </div>
+            <div class="f"><label for="pf-body">Nội dung ngắn</label><textarea id="pf-body"></textarea></div>
+            <div class="f"><label for="pf-status">Trạng thái</label><select id="pf-status"><option value="pub">Đã đăng</option><option value="draft">Bản nháp</option></select></div>
+            <div style="display:flex;gap:8px"><button class="btn pri" type="submit">Lưu</button><button class="btn" type="button" id="pf-cancel">Huỷ</button><button class="btn" type="button" id="pf-del" style="margin-left:auto;color:var(--bad)">Xoá trang</button></div>
+          </form>
+        </div>
+        <div class="panel" id="page-list"></div>
+      </section>
+      <!-- Cài đặt -->
+      <section data-pane="cai-dat" hidden>
+        <div class="sec-head"><h2>Cài đặt khung chat</h2></div>
+        <div class="panel"><form class="form" id="set-form">
+          <div class="two">
+            <div class="f"><label for="s-title">Tên hiển thị</label><input id="s-title"></div>
+            <div class="f"><label for="s-color">Màu khung chat</label><input id="s-color" type="color" style="height:40px;padding:4px"></div>
+          </div>
+          <div class="f"><label for="s-greet">Lời chào tự động</label><textarea id="s-greet"></textarea></div>
+          <div class="two">
+            <div class="f"><label for="s-hours">Giờ trực</label><input id="s-hours" placeholder="8:00 – 21:00"></div>
+            <div class="f"><label for="s-staff">Nhân viên trực (cách nhau dấu phẩy)</label><input id="s-staff"></div>
+          </div>
+          <div class="f"><label for="s-quick">Câu trả lời nhanh (mỗi dòng một câu)</label><textarea id="s-quick"></textarea></div>
+          <div class="two">
+            <div class="f"><label for="s-zalo">Số Zalo (tuỳ chọn)</label><input id="s-zalo" inputmode="tel"></div>
+            <div class="f"><label for="s-fb">Trang Messenger (tuỳ chọn)</label><input id="s-fb" placeholder="m.me/tentrang"></div>
+          </div>
+          <div class="f"><label for="s-rtpl">Mẫu tin nhắc lịch hẹn ({ten}, {gio}, {dichvu})</label><textarea id="s-rtpl"></textarea></div>
+          <div class="f"><label for="s-ftpl">Mẫu tin nhắc tái khám</label><textarea id="s-ftpl"></textarea></div>
+          <label class="chk"><input type="checkbox" id="s-askphone"> Hỏi tên và số điện thoại trước khi chat</label>
+          <div><button class="btn pri" type="submit">Lưu cài đặt</button> <span class="sub" id="s-saved"></span></div>
+        </form></div>
+        <div class="panel" style="margin-top:12px"><h3>Kênh kết nối</h3><div id="chan-status"><div class="empty">Đang kiểm tra…</div></div></div>
+        <div class="panel" style="margin-top:12px"><h3>Gắn vào website</h3>
+          <div class="form">
+            <p class="note" style="margin:0">Dán một dòng sau vào trước thẻ đóng &lt;/body&gt; của mọi trang website (với website Phòng khám 5S, chỉ cần điền <b>crm_url</b> trong _nguon/thong-tin.json rồi chạy build.py):</p>
+            <pre class="code" id="embed-code"></pre>
+            <p class="note" style="margin:0">Trang Đặt lịch và Hỏi đáp của website: điền địa chỉ <b id="site-endpoint"></b> vào <b>google_calendar_url</b> để lịch đặt và câu hỏi vào thẳng app.</p>
+          </div>
+        </div>
+      </section>
+      <!-- Bảo mật -->
+      <section data-pane="bao-mat" hidden>
+        <div class="sec-head"><h2>Bảo mật &amp; phân quyền</h2></div>
+        <div class="panel" style="margin-bottom:12px"><h3>Vai trò và quyền xem</h3>
+          <div class="tbl-wrap"><table><thead><tr><th>Vai trò</th><th>Được dùng</th><th>Ghi chú bác sĩ</th></tr></thead><tbody>
+            <tr><td>Quản lý</td><td>Tất cả các mục</td><td>Xem và sửa</td></tr>
+            <tr><td>Lễ tân</td><td>Tổng quan, Tư vấn, Lịch hẹn, Bệnh nhân</td><td>Không xem</td></tr>
+            <tr><td>Bác sĩ</td><td>Tổng quan, Lịch hẹn, Bệnh nhân</td><td>Xem và sửa</td></tr></tbody></table></div>
+          <p class="note" style="margin:12px 14px">Mỗi vai trò có mật khẩu riêng (cài trong Cloudflare: ADMIN_PASSWORD cho quản lý, STAFF_PASSWORD cho lễ tân, DOCTOR_PASSWORD cho bác sĩ). Lễ tân và bác sĩ không tự đổi được vai trò.</p></div>
+        <div class="panel" style="margin-bottom:12px"><h3>Đồng ý nhận tin và dữ liệu sức khoẻ</h3><div class="form">
+          <div><b id="consent-stat"></b></div>
+          <ul class="sub" style="margin:0;padding-left:18px;display:grid;gap:4px">
+            <li>Khung chat có ô "đồng ý nhận tin ưu đãi", mặc định không tick. Khuyến mãi, tin gọi lại và chúc sinh nhật chỉ gửi cho người đã đồng ý (bật ở Tự động hoá, mục 7).</li>
+            <li>Tin nhắc lịch, hỏi thăm sau khám là tin phục vụ khám chữa bệnh, gửi cho người đã đặt lịch.</li>
+            <li>Bệnh nhân rút lại đồng ý bất cứ lúc nào: mở hồ sơ, bấm "Huỷ đồng ý".</li>
+            <li>Thông tin sức khoẻ là dữ liệu cá nhân nhạy cảm theo Nghị định 13/2023/NĐ-CP và Luật Bảo vệ dữ liệu cá nhân. Trước khi chạy thật nên nhờ luật sư rà soát thông báo xử lý dữ liệu và cách lưu trữ.</li>
+            <li>Nội dung quảng cáo dịch vụ khám chữa bệnh phải theo quy định quảng cáo của ngành y tế. Mục Khuyến mãi tự cảnh báo các cụm từ dễ vi phạm như "cam kết khỏi", "100%", "tốt nhất".</li>
+          </ul></div></div>
+        <div class="panel"><h3>Nhật ký truy cập</h3><div class="log" id="acc-log"></div></div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<div class="wrap" id="site-view" hidden>
+  <div class="site">
+    <div class="site-nav"><b>Website mẫu</b><a href="#">Sản phẩm</a><a href="#">Bảng giá</a><a href="#">Liên hệ</a></div>
+    <div class="site-hero">
+      <h1>Đây là website của bạn, có khung tư vấn ở góc phải</h1>
+      <p>Bấm nút chat ở góc dưới bên phải, gửi thử một câu hỏi, rồi chuyển sang "Quản trị" để xem tin nhắn đến và trả lời như nhân viên.</p>
+    </div>
+    <div class="site-cards" id="site-cards"></div>
+  </div>
+  <p class="demo-tag">Trang minh hoạ. Nội dung lấy từ mục "Nội dung trang" đang đăng. <label>Giả lập khách đến từ <select id="sim-src"><option>Trực tiếp</option><option>Google</option><option>Quảng cáo Facebook T12</option><option>Quảng cáo Zalo</option></select></label></p>
+</div>
+
+<button class="wg-btn" id="wg-btn" aria-label="Mở khung tư vấn" hidden>
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>
+</button>
+<div class="wg" id="wg" hidden>
+  <div class="wg-h"><b id="wg-title">Tư vấn</b><span id="wg-sub"></span></div>
+  <div class="msgs" id="wg-msgs"></div>
+  <form class="form" id="wg-intro" style="border-top:1px solid var(--line)">
+    <div class="f"><label for="wg-name">Tên của bạn</label><input id="wg-name" required></div>
+    <div class="f"><label for="wg-phone">Số điện thoại</label><input id="wg-phone" inputmode="tel"></div>
+    <label class="chk sub"><input type="checkbox" id="wg-consent"> Tôi đồng ý nhận tin ưu đãi từ phòng khám (huỷ được bất cứ lúc nào)</label>
+    <button class="btn pri" type="submit">Bắt đầu chat</button>
+    <div class="sub" style="font-size:11px">Thông tin của bạn chỉ dùng để tư vấn và đặt lịch khám.</div>
+  </form>
+  <div id="wg-chat" hidden>
+    <div class="wg-alt" id="wg-alt"></div>
+    <div class="wg-book" id="wg-book" hidden>
+      <div style="display:flex;justify-content:space-between;align-items:center"><b id="wb-title">Đặt lịch hẹn</b><button class="btn sm" type="button" id="wb-close">Đóng</button></div>
+      <div class="f" id="wb-svc-wrap"><label for="wb-svc">Dịch vụ</label><select id="wb-svc"></select></div>
+      <div class="f" id="wb-doc-wrap"><label for="wb-doc">Bác sĩ</label><select id="wb-doc"></select></div>
+      <div class="sub">Chọn ngày</div><div class="quick" id="wb-days"></div>
+      <div class="sub">Chọn giờ còn trống</div><div class="quick" id="wb-slots"></div>
+    </div>
+    <div class="compose"><div class="cin">
+      <textarea id="wg-input" placeholder="Nhập câu hỏi…"></textarea>
+      <button class="btn pri" id="wg-send">Gửi</button>
+    </div></div>
+  </div>
+</div>
+
+<script type="application/json" id="default-scripts">[{"id": "01-khan-cap", "order": 1, "name": "Khẩn cấp", "urgent": true, "alert": "Khẩn cấp", "cta": false, "askPhone": false, "keys": ["khó thở", "thở không được", "đau ngực", "tức ngực", "ngất", "xỉu", "co giật", "chảy máu không cầm", "máu chảy nhiều", "sưng mặt", "sưng lan", "sưng cổ", "khó nuốt", "sốt cao", "sốt trên 39", "lơ mơ", "yếu nửa người", "méo miệng", "nói ngọng", "tai nạn", "chấn thương đầu", "ngộ độc", "uống nhầm thuốc", "dị ứng nặng", "mề đay khắp người", "tự tử", "không muốn sống", "muốn chết"], "replies": ["Dạ anh/chị ơi, những dấu hiệu này cần được xử trí ngay, không nên chờ đặt lịch. Anh/chị vui lòng đến phòng cấp cứu gần nhất hoặc gọi 115 ngay ạ. Em đã báo nhân viên phòng khám để gọi lại cho anh/chị."], "enabled": true}, {"id": "02-trieu-chung", "order": 2, "name": "Hỏi về triệu chứng, bệnh", "cta": true, "askPhone": true, "keys": ["đau", "nhức", "sưng", "chảy máu", "ê buốt", "buốt", "ho", "sốt", "ngứa", "nổi mẩn", "mụn", "viêm", "bị gì", "có sao không", "có nguy hiểm", "bệnh gì", "triệu chứng", "có phải bị", "có bị", "lo quá", "chữa được không"], "replies": ["Dạ em hiểu, bị vậy chắc anh/chị khó chịu lắm ạ. Qua tin nhắn em không thể biết chính xác nguyên nhân, vì cùng một biểu hiện mà mỗi người mỗi khác. Anh/chị nên để bác sĩ khám trực tiếp thì mới biết đúng và xử lý đúng ạ. Nếu thấy đau tăng nhanh, sưng lan hay sốt cao thì anh/chị đi cấp cứu ngay nhé.", "Dạ em nghe anh/chị kể rồi ạ. Chuyện này em không dám đoán qua tin nhắn, vì đoán sai thì anh/chị lại lo thêm hoặc chủ quan. Tốt nhất anh/chị ghé để bác sĩ xem trực tiếp, khám xong bác sĩ giải thích rõ cho mình ạ. Nếu triệu chứng nặng lên đột ngột thì anh/chị đi cấp cứu luôn nhé."], "enabled": true}, {"id": "03-thuoc", "order": 3, "name": "Hỏi về thuốc", "cta": true, "askPhone": false, "keys": ["thuốc", "uống gì", "bôi gì", "kháng sinh", "giảm đau", "liều", "kê đơn", "mua thuốc", "uống được không", "dùng được không", "thuốc gì"], "replies": ["Dạ chuyện dùng thuốc em không dám tư vấn qua tin nhắn ạ, vì thuốc phải hợp với tình trạng của từng người, dùng sai có khi hại hơn lợi. Anh/chị ghé để bác sĩ khám rồi kê đơn cho đúng nhé. Nếu đang dùng thuốc mà thấy khó chịu bất thường thì anh/chị ngưng thuốc và đi khám ngay ạ."], "enabled": true}, {"id": "04-ket-qua", "order": 4, "name": "Nhờ đọc kết quả xét nghiệm", "cta": true, "askPhone": false, "keys": ["kết quả", "xét nghiệm", "chỉ số", "phim", "x-quang", "x quang", "siêu âm", "đọc giúp", "xem giúp", "bình thường không"], "replies": ["Dạ kết quả xét nghiệm cần bác sĩ xem cùng với tình trạng thực tế của anh/chị thì mới giải thích đúng được ạ. Có chỉ số nhìn qua thì lệch nhưng không đáng lo, có cái nhìn bình thường mà vẫn cần theo dõi. Anh/chị mang kết quả đến, bác sĩ sẽ xem và nói rõ cho mình nhé."], "enabled": true}, {"id": "05-thai-tre", "order": 5, "name": "Bà bầu, cho con bú, trẻ nhỏ", "cta": true, "askPhone": true, "keys": ["có thai", "mang thai", "bầu", "cho con bú", "trẻ em", "em bé", "bé nhà", "con em", "tháng tuổi"], "replies": ["Dạ với bà bầu, mẹ đang cho con bú hay các bé nhỏ thì bác sĩ cần khám kỹ hơn và lưu ý riêng về thuốc ạ. Mình đừng tự dùng thuốc nhé. Anh/chị báo trước khi đến để bên em sắp xếp bác sĩ phù hợp ạ."], "enabled": true}, {"id": "06-gia", "order": 6, "name": "Hỏi giá, chi phí", "cta": true, "askPhone": false, "keys": ["giá", "bao nhiêu tiền", "bao nhiêu", "chi phí", "bảng giá", "phí khám", "đắt", "rẻ", "tốn"], "replies": ["Dạ phí khám ban đầu bên em là {gia_kham} ạ. Chi phí điều trị thì tuỳ tình trạng của từng người, bác sĩ khám xong sẽ báo rõ từng khoản trước, anh/chị đồng ý thì mới làm ạ.", "Dạ khám ban đầu là {gia_kham} anh/chị nhé. Còn điều trị bao nhiêu thì em chưa nói chắc được, phải khám mới biết cần làm gì. Bác sĩ luôn báo giá trước, mình không bị phát sinh bất ngờ đâu ạ."], "enabled": true}, {"id": "07-dia-chi", "order": 7, "name": "Hỏi địa chỉ", "cta": true, "askPhone": false, "keys": ["địa chỉ", "ở đâu", "chỗ nào", "đường nào", "chỉ đường", "gửi xe", "đậu xe", "cơ sở"], "replies": ["Dạ phòng khám bên em ở {dia_chi} ạ. Anh/chị đến thì báo tên ở quầy lễ tân là được nhé."], "enabled": true}, {"id": "08-gio", "order": 8, "name": "Hỏi giờ làm việc", "cta": true, "askPhone": false, "keys": ["mấy giờ", "giờ làm", "mở cửa", "đóng cửa", "chủ nhật", "thứ bảy", "ngày lễ", "làm việc", "còn mở"], "replies": ["Dạ bên em làm việc từ {mo} đến {dong} ạ. Anh/chị đặt lịch trước thì đến nơi không phải chờ lâu nhé."], "enabled": true}, {"id": "09-dat-lich", "order": 9, "name": "Muốn đặt lịch khám", "cta": true, "askPhone": false, "keys": ["đặt lịch", "đặt hẹn", "hẹn khám", "book", "đăng ký khám", "lấy số", "muốn khám", "khám được không", "qua khám", "ghé khám"], "replies": ["Dạ được ạ. Anh/chị bấm nút \"Đặt lịch hẹn\" ngay dưới khung chat để chọn giờ còn trống nhé. Hoặc anh/chị nhắn em ngày giờ mong muốn, em giữ chỗ giúp ạ."], "enabled": true}, {"id": "10-doi-lich", "order": 10, "name": "Đổi hoặc huỷ lịch", "cta": false, "askPhone": false, "keys": ["đổi lịch", "dời lịch", "huỷ lịch", "hủy lịch", "huỷ hẹn", "hủy hẹn", "không đến được", "bận rồi", "để hôm khác"], "replies": ["Dạ không sao ạ. Anh/chị bấm \"Dời lịch\" trong tin nhắc lịch, hoặc nhắn em giờ mới, em đổi giúp ngay nhé."], "enabled": true}, {"id": "11-tai-kham", "order": 11, "name": "Hỏi lịch tái khám", "cta": true, "askPhone": true, "keys": ["tái khám", "khám lại", "hẹn lại", "quay lại khám"], "replies": ["Dạ lịch tái khám thường do bác sĩ hẹn tuỳ từng trường hợp ạ. Anh/chị cho em xin họ tên và số điện thoại để em kiểm tra lịch cho mình nhé."], "enabled": true}, {"id": "12-bao-hiem", "order": 12, "name": "Hỏi bảo hiểm", "cta": false, "askPhone": false, "keys": ["bảo hiểm", "bhyt", "thẻ bảo hiểm", "bảo lãnh"], "replies": ["Dạ về bảo hiểm thì {bao_hiem}. Anh/chị nhớ mang theo thẻ bảo hiểm và căn cước khi đến khám nhé."], "enabled": true}, {"id": "13-bac-si", "order": 13, "name": "Hỏi về bác sĩ", "cta": true, "askPhone": false, "keys": ["bác sĩ", "ai khám", "bác sĩ nào", "chuyên khoa", "kinh nghiệm", "bs"], "replies": ["Dạ {bac_si}. Anh/chị muốn khám với bác sĩ nào thì nhắn em, em xếp lịch cho mình ạ."], "enabled": true}, {"id": "14-phan-nan", "order": 14, "name": "Phàn nàn, không hài lòng", "alert": "Phàn nàn", "cta": false, "askPhone": true, "keys": ["phàn nàn", "không hài lòng", "tệ", "chờ lâu quá", "thái độ", "khiếu nại", "bực", "thất vọng", "lừa"], "replies": ["Dạ em thành thật xin lỗi anh/chị về chuyện này ạ. Em đã chuyển ngay cho quản lý phòng khám để xem lại và gọi cho anh/chị sớm nhất."], "enabled": true}, {"id": "15-chao", "order": 15, "name": "Chào hỏi", "low": true, "cta": false, "askPhone": false, "keys": ["chào", "alo", "hello", "hi", "có ai không", "cho hỏi", "tư vấn", "ơi"], "replies": ["Dạ em chào anh/chị ạ. Anh/chị cần em hỗ trợ gì ạ?", "Dạ em chào anh/chị, em nghe đây ạ. Anh/chị đang muốn hỏi về vấn đề gì ạ?"], "enabled": true}, {"id": "16-cam-on", "order": 16, "name": "Cảm ơn, kết thúc", "low": true, "cta": false, "askPhone": false, "keys": ["cảm ơn", "cám ơn", "thanks", "ok", "oke", "vâng", "được rồi"], "replies": ["Dạ không có gì ạ. Anh/chị cần thêm gì cứ nhắn em nhé.", "Dạ vâng ạ. Chúc anh/chị một ngày nhẹ nhàng, có gì cứ nhắn em nhé."], "enabled": true}, {"id": "99-khac", "order": 99, "name": "Câu hỏi khác (không khớp kịch bản)", "fallback": true, "cta": false, "askPhone": true, "keys": [], "replies": ["Dạ em đã ghi nhận câu hỏi của anh/chị. Nhân viên phòng khám sẽ trả lời mình sớm nhất ạ."], "enabled": true}]</script>
+<script>
+(function(){
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const DEF={title:"Tư vấn trực tuyến",color:"#0d6b5c",greet:"Xin chào! Bạn cần tư vấn gì ạ? Nhân viên sẽ trả lời trong vài phút.",hours:"8:00 – 21:00",staff:"Lan, Minh",quick:"Dạ em chào {ten}, em là nhân viên tư vấn của phòng khám, em hỗ trợ mình ngay ạ.\nDạ em xin lỗi đã để anh/chị chờ, em hỗ trợ mình ngay đây ạ.\nDạ anh/chị cho em xin số điện thoại để bác sĩ tư vấn kỹ hơn nhé.\nDạ trường hợp này mình nên để bác sĩ khám trực tiếp mới biết chính xác ạ. Hôm nay hoặc ngày mai anh/chị tiện giờ nào để em giữ chỗ ạ?\nDạ em đã giữ lịch cho anh/chị rồi ạ, trước giờ hẹn em sẽ nhắn nhắc mình nhé.\nDạ em cảm ơn {ten}, có gì cần thêm anh/chị cứ nhắn em nhé.",zalo:"",fb:"",askPhone:true,
+  rtpl:"Dạ em chào {ten}, em xin nhắc lịch hẹn {dichvu} vào {gio} ạ. Nếu cần đổi lịch, anh/chị cứ nhắn em nhé.",
+  ftpl:"Dạ em chào {ten}, đã đến lịch tái khám {dichvu} vào {gio} ạ. Anh/chị nhớ ghé để bác sĩ kiểm tra nhé.",
+  open:"08:00",close:"21:00",slotMin:30,
+  services:"Khám tổng quát|180\nLấy cao răng|180\nNhổ răng|7,30\nTẩy trắng răng|30\nTư vấn|0",
+  faq:"giá, bảng giá, bao nhiêu, chi phí => Dạ bảng giá: khám tổng quát 150.000đ, lấy cao răng 300.000đ, tẩy trắng từ 1.500.000đ. Anh/chị muốn đặt lịch thì bấm \"Đặt lịch hẹn\" ngay trong khung chat nhé.\nđịa chỉ, ở đâu, chỗ nào, đường => Dạ bên em ở 123 Đường Mẫu, Quận 1 ạ (địa chỉ mẫu, bạn sửa lại nhé).\ngiờ, mở cửa, làm việc, mấy giờ => Dạ bên em làm việc từ {mo} đến {dong} tất cả các ngày ạ.\nđặt lịch, hẹn, book => Dạ anh/chị bấm nút \"Đặt lịch hẹn\" ngay dưới khung chat để chọn giờ trống nhé.",
+  a_book:true,a_remind:true,a_callH:3,a_bot:"ngoai-gio",a_assign:true,a_waitMin:5,
+  a_care:true,a_careH:24,a_careMsg:"Dạ em chào {ten}, hôm qua anh/chị đã làm {dichvu} bên em. Anh/chị thấy trong người thế nào ạ? Có gì chưa ổn cứ nhắn em nhé.",a_review:"",a_follow:true,
+  a_winback:true,a_winbackDays:90,a_winbackMsg:"Dạ lâu rồi chưa gặp {ten}! Tháng này bên em tặng anh/chị ưu đãi giảm 15% cho lần khám tới. Anh/chị nhắn em để đặt lịch nhé.",
+  a_bday:true,a_bdayMsg:"Chúc mừng sinh nhật {ten}! Bên em gửi tặng anh/chị voucher giảm 20% dùng trong 30 ngày. Chúc anh/chị luôn khoẻ ạ!",
+  a_expiry:true,a_expiryDays:3,a_vipMin:5,
+  doctors:"BS. Lan Anh|Khám tổng quát,Lấy cao răng,Tẩy trắng răng\nBS. Quốc Huy|Khám tổng quát,Nhổ răng,Tư vấn",
+  sla1:3,sla2:10,a_hold:true,sound:true,holdMsg:"Dạ em đã nhận được tin của {ten} rồi ạ. Nhân viên đang hỗ trợ khách trước, anh/chị chờ em 1-2 phút, em trả lời mình ngay nhé.",
+  a_nudge:true,nudge1H:2,nudge2H:24,nudgeMsg:"Dạ {ten} ơi, mình còn băn khoăn gì không ạ? Em giữ chỗ khám giúp mình để bác sĩ xem trực tiếp cho yên tâm nhé.",
+  a_noshow:true,noshowMsg:"Dạ em chào {ten}, hôm {gio} anh/chị chưa ghé được bên em. Mình có ổn không ạ? Em dời lịch giúp anh/chị sang giờ khác tiện hơn nhé.",
+  rv_min:4,rv_mode:"sau-xu-ly",
+  a_r1:1440,a_r2:120,a_waitlist:true,a_survey:true,a_needConsent:true,
+  gia_kham:"150.000đ",dia_chi:"123 Đường Mẫu, Quận 1",bao_hiem:"bên em có nhận BHYT và một số bảo hiểm tư nhân, anh/chị mang thẻ đến để lễ tân kiểm tra giúp",bac_si:"phòng khám có các bác sĩ chuyên khoa nhiều năm kinh nghiệm, lịch từng bác sĩ em gửi khi anh/chị cần"};
+const S={chats:[],pages:[],appts:[],camps:[],log:[],scripts:[],wait:[],access:[],settings:{...DEF},live:false,ready:false};
+let db=null,sel=null,tab="tong-quan",editing=null,filt="all";
+const CH={web:["ch-web","Web","website"],fb:["ch-fb","FB","Facebook Messenger"],zalo:["ch-zalo","Zalo","Zalo"],phone:["ch-phone","ĐT","Gọi điện"]};
+const chTag=c=>{const k=CH[c.channel]?c.channel:"web";return `<span class="ch ${CH[k][0]}">${CH[k][1]}</span>`};
+const chName=c=>(CH[c.channel]||CH.web)[2];
+const ls={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+let myChat=ls.get("wg-chat-id");
+
+/* ---- time ---- */
+const fmt=t=>{if(!t)return"";const d=new Date(t),n=new Date();
+  const hm=d.toLocaleTimeString("vi-VN",{hour:"2-digit",minute:"2-digit"});
+  return d.toDateString()===n.toDateString()?hm:d.toLocaleDateString("vi-VN",{day:"2-digit",month:"2-digit"})+" "+hm};
+$("#today").textContent=new Date().toLocaleDateString("vi-VN",{weekday:"long",day:"numeric",month:"numeric",year:"numeric"});
+
+/* ---- data layer: shared db when available, otherwise in-memory ---- */
+const genId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+async function saveChat(id,data){
+  const cur=S.chats.find(c=>c.id===id);
+  const next={...(cur||{}),...data,id};
+  if(!cur)S.chats.push(next);else Object.assign(cur,next);
+  renderAll();
+  if(db){const {id:_,...body}=next;try{await db.collection("chats").doc(id).set(window.SERVER_MODE?data:body)}catch(e){toastErr(e)}}
+}
+async function savePage(id,data){
+  const i=S.pages.findIndex(p=>p.id===id);
+  if(data===null){if(i>=0)S.pages.splice(i,1)}else if(i<0)S.pages.push({...data,id});else S.pages[i]={...data,id};
+  renderAll();
+  if(db){try{const r=db.collection("pages").doc(id);data===null?await r.delete():await r.set(data)}catch(e){toastErr(e)}}
+}
+async function saveSettings(data){
+  S.settings={...DEF,...S.settings,...data};renderAll();
+  if(db){try{await db.doc("config/widget").set(S.settings)}catch(e){toastErr(e)}}
+}
+function toastErr(e){const el=$("#sync span");el.textContent="Không lưu được: "+(e&&e.code||"lỗi")}
+function addMsg(id,from,text){
+  const c=S.chats.find(x=>x.id===id);if(!c)return;
+  const msgs=[...(c.messages||[]),{from,text,at:Date.now()}].slice(-200);
+  const patch={messages:msgs,updatedAt:Date.now()};
+  if(from==="khach"){patch.status="wait";patch.unread=true}
+  if(from==="nv"){patch.status="open";patch.unread=false}
+  saveChat(id,patch);
+}
+
+function setSync(on,msg){const s=$("#sync");s.classList.toggle("on",on);s.querySelector("span").textContent=msg}
+
+async function connect(){
+  const timer=setTimeout(()=>{if(!S.live)setSync(false,"Chế độ thử (không lưu)")},10000);
+  try{db=window.claude&&await window.claude.use("db")}catch(e){db=null}
+  if(!db){clearTimeout(timer);setSync(false,"Chế độ thử (không lưu)");markReady();return}
+  const ok=()=>{clearTimeout(timer);if(!S.live)markReady();S.live=true;setSync(true,"Đã đồng bộ")};
+  db.doc("config/log").onSnapshot(d=>{S.log=d.exists?(d.data().items||[]):[];renderLog()},()=>{});
+  const err=e=>{clearTimeout(timer);setSync(false,"Mất kết nối: "+(e&&e.code||""))};
+  db.collection("chats").onSnapshot(snap=>{ok();S.chats=snap.docs.map(d=>({id:d.id,...d.data()}));renderAll()},err);
+  db.collection("pages").onSnapshot(snap=>{ok();S.pages=snap.docs.map(d=>({id:d.id,...d.data()}));renderAll()},err);
+  db.collection("appts").onSnapshot(snap=>{ok();S.appts=snap.docs.map(d=>({id:d.id,...d.data()}));renderAll()},err);
+  db.collection("scripts").onSnapshot(snap=>{S.scripts=snap.docs.map(d=>({id:d.id,...d.data()}));renderAll()},err);
+  db.collection("waitlist").onSnapshot(snap=>{S.wait=snap.docs.map(d=>({id:d.id,...d.data()}));renderAll()},err);
+  db.doc("config/access").onSnapshot(d=>{S.access=d.exists?(d.data().items||[]):[];renderSecurity()},()=>{});
+  db.collection("camps").onSnapshot(snap=>{ok();S.camps=snap.docs.map(d=>({id:d.id,...d.data()}));renderAll()},err);
+  db.doc("config/widget").onSnapshot(d=>{ok();if(d.exists)S.settings={...DEF,...d.data()};fillSettings();renderAll()},err);
+}
+
+/* ---- views ---- */
+function showView(v){
+  $("#v-admin").setAttribute("aria-pressed",v==="admin");$("#v-site").setAttribute("aria-pressed",v==="site");
+  $("#admin-view").hidden=v!=="admin";$("#site-view").hidden=v!=="site";$("#wg-btn").hidden=v!=="site";
+  if(v!=="site")$("#wg").hidden=true;
+}
+$("#v-admin").onclick=()=>showView("admin");$("#v-site").onclick=()=>showView("site");
+document.querySelectorAll(".nav button").forEach(b=>b.onclick=()=>showTab(b.dataset.tab));
+function showTab(t){tab=t;document.querySelectorAll(".nav button").forEach(b=>{if(b.dataset.tab===t)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current")});
+  document.querySelectorAll("[data-pane]").forEach(p=>p.hidden=p.dataset.pane!==t);renderAll()}
+
+const sorted=()=>[...S.chats].sort((a,b)=>((b.alert?1:0)-(a.alert?1:0))||(b.updatedAt||0)-(a.updatedAt||0));
+const stPill=s=>s==="wait"?'<span class="pill p-wait">Đang chờ</span>':s==="done"?'<span class="pill p-done">Đã xong</span>':'<span class="pill p-open">Đang tư vấn</span>';
+const lastText=c=>{const m=(c.messages||[]).filter(m=>m.from!=="sys").slice(-1)[0];return m?(m.from==="nv"?"Bạn: ":"")+m.text:"(chưa có tin nhắn)"};
+const exTag=c=>c.example?' <span class="ex">mẫu</span>':"";
+
+function renderAll(){
+  const chats=sorted(),wait=chats.filter(c=>c.status==="wait");
+  $("#b-wait").textContent=wait.length||"";
+  const sod=new Date();sod.setHours(0,0,0,0);
+  $("#t-wait").textContent=wait.length;
+  $("#t-today").textContent=chats.filter(c=>(c.createdAt||0)>=sod.getTime()).length;
+  $("#t-leads").textContent=chats.filter(c=>c.phone).length;
+  $("#t-pages").textContent=S.pages.filter(p=>p.status==="pub").length;
+  const eod=sod.getTime()+86400000,due=S.appts.filter(isDue);
+  $("#t-appt").textContent=S.appts.filter(a=>a.status!=="huy"&&a.time>=sod.getTime()&&a.time<eod).length;
+  $("#t-due").textContent=due.length;$("#b-due").textContent=due.length||"";
+  $("#ov-list").innerHTML=wait.length?wait.map(c=>`<div class="row"><div class="grow">${chTag(c)}<b>${esc(c.name)}</b>${exTag(c)}<div class="sub ell">${esc(lastText(c))}</div></div>${lateTag(c)}<span class="sub">${fmt(c.updatedAt)}</span><button class="btn sm pri" data-open="${esc(c.id)}">Trả lời</button></div>`).join("")
+    :`<div class="empty">Không có khách nào đang chờ. Thử bấm "Xem như khách" và gửi một tin nhắn.</div>`;
+  // inbox list
+  const shown=chats.filter(filtOK);
+  $("#conv-list").innerHTML=shown.length?shown.map(c=>`<button class="conv${c.unread?" unread":""}" data-open="${esc(c.id)}" aria-current="${c.id===sel}"><div class="t"><span class="ell">${chTag(c)}${esc(c.name)}${exTag(c)}</span><time>${fmt(c.updatedAt)}</time></div><div class="m ell">${esc(lastText(c))}</div><div style="margin-top:4px;display:flex;gap:6px;align-items:center;flex-wrap:wrap">${stPill(c.status)}${stagePill(c)}${segPill(c)}${c.staff?`<span class="sub">${esc(c.staff)}</span>`:""}${lateTag(c)}</div></button>`).join("")
+    :`<div class="empty">Chưa có cuộc tư vấn nào. Khi khách nhắn từ website, họ sẽ hiện ở đây.</div>`;
+  $("#inbox").classList.toggle("has-sel",!!sel);
+  renderThread();renderCustomers();renderPages();renderSite();renderWidget();renderAppts();renderCamps();renderAutoStats();renderReport();renderScripts();fillInfo();renderWaitlist();renderSecurity();fillAudience();renderV6();
+}
+document.addEventListener("click",e=>{const o=e.target.closest("[data-open]");if(!o)return;openChat(o.dataset.open)});
+function openChat(id){sel=id;if(tab!=="tu-van")showTab("tu-van");const c=S.chats.find(x=>x.id===id);if(c&&c.unread)saveChat(id,{unread:false});else renderAll();setTimeout(()=>$("#reply").focus(),0)}
+
+function msgHtml(m){const cls=m.from==="nv"?"nv":m.from==="khach"?"khach":"sys";return `<div class="msg ${cls}">${esc(m.text)}${m.actions?`<small>Kèm nút: Xác nhận · Dời lịch</small>`:""}${cls!=="sys"?`<small>${fmt(m.at)}${m.by?" · "+esc(m.by):""}</small>`:""}</div>`}
+function renderThreadV1(){
+  const c=S.chats.find(x=>x.id===sel);
+  $("#compose").hidden=!c;
+  if(!c){$("#thead").innerHTML="";$("#admin-msgs").innerHTML='<div class="empty">Chọn một cuộc trò chuyện bên trái.</div>';return}
+  const staff=S.settings.staff.split(",").map(s=>s.trim()).filter(Boolean);
+  $("#thead").innerHTML=`<button class="btn sm back" id="back">‹ Danh sách</button><div class="grow"><b>${esc(c.name)}</b>${exTag(c)} ${stPill(c.status)}<div class="sub">${chTag(c)}${c.phone?esc(c.phone)+" · ":""}${(c.channel||"web")==="web"?"vào từ "+esc(c.page||"trang chủ"):"nhắn qua "+esc(chName(c))}</div></div>
+    <select id="assign" class="btn sm" aria-label="Nhân viên phụ trách"><option value="">Chưa giao</option>${staff.map(s=>`<option ${c.staff===s?"selected":""}>${esc(s)}</option>`).join("")}</select>
+    ${segPill(c)}<button class="btn sm" id="vip-btn">${c.vip?"Bỏ VIP":"Đánh dấu VIP"}</button>
+    <label class="sub" style="display:flex;align-items:center;gap:4px">Sinh nhật <input id="bday" class="btn sm" style="width:72px" placeholder="dd/mm" value="${esc(c.birthday||"")}"></label>
+    <button class="btn sm" data-newappt="${esc(c.id)}">Tạo lịch hẹn</button>
+    <button class="btn sm" id="toggle-done">${c.status==="done"?"Mở lại":"Đánh dấu xong"}</button>`;
+  $("#back").onclick=()=>{sel=null;renderAll()};
+  $("#assign").onchange=e=>saveChat(c.id,{staff:e.target.value});
+  $("#vip-btn").onclick=()=>saveChat(c.id,{vip:!c.vip});
+  $("#bday").onchange=e=>{const v=e.target.value.trim();if(v&&!/^\d{1,2}\/\d{1,2}$/.test(v)){e.target.style.borderColor="var(--bad)";return}saveChat(c.id,{birthday:v})};
+  $("#toggle-done").onclick=()=>saveChat(c.id,{status:c.status==="done"?"open":"done",unread:false});
+  const box=$("#admin-msgs");const atBottom=box.scrollHeight-box.scrollTop-box.clientHeight<40;
+  box.innerHTML=(c.messages||[]).map(msgHtml).join("");if(atBottom||box.dataset.id!==c.id)box.scrollTop=box.scrollHeight;box.dataset.id=c.id;
+  const q=S.settings.quick.split("\n").map(s=>s.trim()).filter(Boolean);
+  const qk=q.join("|");if($("#quick").dataset.k!==qk){$("#quick").dataset.k=qk;$("#quick").innerHTML=q.map(s=>`<button type="button">${esc(s)}</button>`).join("")}
+}
+$("#filters").onclick=e=>{const b=e.target.closest("[data-f]");if(!b)return;filt=b.dataset.f;document.querySelectorAll("#filters button").forEach(x=>x.setAttribute("aria-pressed",x===b));renderAll()};
+$("#quick").onclick=e=>{if(e.target.tagName==="BUTTON"){const r=$("#reply");r.value=(r.value?r.value+" ":"")+fillVars(e.target.textContent,S.chats.find(x=>x.id===sel));r.focus()}};
+$("#send").onclick=sendReply;
+$("#reply").onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();sendReply()}};
+
+function renderPages(){
+  $("#page-list").innerHTML=S.pages.length?S.pages.map(p=>`<div class="row"><div class="grow"><b>${esc(p.title)}</b>${exTag(p)}<div class="sub ell">${esc(p.slug||"")} · ${esc(p.body||"")}</div></div>${p.status==="pub"?'<span class="pill p-pub">Đã đăng</span>':'<span class="pill p-done">Bản nháp</span>'}<button class="btn sm" data-edit="${esc(p.id)}">Sửa</button></div>`).join("")
+    :`<div class="empty">Chưa có trang nào. Bấm "Thêm trang" để tạo trang đầu tiên.</div>`;
+}
+document.addEventListener("click",e=>{const b=e.target.closest("[data-edit]");if(b)editPage(b.dataset.edit)});
+function editPage(id){editing=id;const p=S.pages.find(x=>x.id===id)||{title:"",slug:"",body:"",status:"pub"};
+  $("#pf-title").textContent=id?"Sửa trang":"Thêm trang";$("#pf-name").value=p.title;$("#pf-slug").value=p.slug;$("#pf-body").value=p.body;$("#pf-status").value=p.status;
+  $("#pf-del").hidden=!id;$("#page-form-panel").hidden=false;$("#pf-name").focus()}
+$("#new-page").onclick=()=>editPage(null);
+$("#pf-cancel").onclick=()=>{$("#page-form-panel").hidden=true};
+$("#pf-del").onclick=()=>{if(!editing)return;const b=$("#pf-del");if(b.dataset.sure){savePage(editing,null);$("#page-form-panel").hidden=true;b.dataset.sure="";b.textContent="Xoá trang"}else{b.dataset.sure="1";b.textContent="Bấm lần nữa để xoá"}};
+$("#page-form").onsubmit=e=>{e.preventDefault();const id=editing||genId();const old=S.pages.find(x=>x.id===id)||{};
+  savePage(id,{title:$("#pf-name").value.trim(),slug:$("#pf-slug").value.trim(),body:$("#pf-body").value.trim(),status:$("#pf-status").value,...(old.example?{example:true}:{})});$("#page-form-panel").hidden=true};
+
+/* settings */
+function fillSettings(){const s=S.settings,f=$("#set-form");if(f.contains(document.activeElement))return;
+  $("#s-title").value=s.title;$("#s-color").value=s.color;$("#s-greet").value=s.greet;$("#s-hours").value=s.hours;$("#s-staff").value=s.staff;$("#s-quick").value=s.quick;$("#s-zalo").value=s.zalo;$("#s-fb").value=s.fb;$("#s-askphone").checked=!!s.askPhone;$("#s-rtpl").value=s.rtpl;$("#s-ftpl").value=s.ftpl}
+$("#set-form").onsubmit=e=>{e.preventDefault();saveSettings({title:$("#s-title").value.trim()||DEF.title,color:$("#s-color").value,greet:$("#s-greet").value.trim(),hours:$("#s-hours").value.trim(),staff:$("#s-staff").value,quick:$("#s-quick").value,zalo:$("#s-zalo").value.trim(),fb:$("#s-fb").value.trim(),askPhone:$("#s-askphone").checked,rtpl:$("#s-rtpl").value.trim()||DEF.rtpl,ftpl:$("#s-ftpl").value.trim()||DEF.ftpl});
+  $("#s-saved").textContent="Đã lưu";setTimeout(()=>$("#s-saved").textContent="",2000)};
+
+/* visitor site */
+function renderSite(){const pub=S.pages.filter(p=>p.status==="pub");
+  $("#site-cards").innerHTML=pub.length?pub.map(p=>`<div><b>${esc(p.title)}</b><p class="sub" style="margin:4px 0 0">${esc(p.body||"")}</p></div>`).join(""):`<div class="sub">Chưa có trang nào được đăng.</div>`}
+
+/* widget */
+$("#wg-btn").onclick=()=>{$("#wg").hidden=!$("#wg").hidden;renderWidget();if(!$("#wg").hidden)($("#wg-chat").hidden?$("#wg-name"):$("#wg-input")).focus()};
+$("#wg-intro").onsubmit=e=>{e.preventDefault();const id=genId();myChat=id;ls.set("wg-chat-id",id);const now=Date.now();
+  const staff=S.settings.a_assign?pickStaff():"";
+  saveChat(id,{channel:"web",name:$("#wg-name").value.trim()||"Khách",phone:$("#wg-phone").value.trim(),page:"/trang-chu",status:"wait",unread:true,createdAt:now,updatedAt:now,staff,messages:[{from:"sys",text:"Khách bắt đầu cuộc trò chuyện",at:now}]});
+  if(staff)logAuto("Giao khách "+($("#wg-name").value.trim()||"Khách")+" cho "+staff);
+  setTimeout(()=>$("#wg-input").focus(),0)};
+function wgSend(){const t=$("#wg-input").value.trim();if(!t||!myChat)return;$("#wg-input").value="";addMsg(myChat,"khach",t);if(!captureFeedback(myChat,t))botReply(myChat,t)}
+$("#wg-send").onclick=wgSend;$("#wg-input").onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();wgSend()}};
+
+/* ---- appointments & reminders ---- */
+async function saveDoc(coll,id,data){
+  const arr=S[coll==="waitlist"?"wait":coll];const i=arr.findIndex(x=>x.id===id);
+  if(data===null){if(i>=0)arr.splice(i,1)}else if(i<0)arr.push({...data,id});else arr[i]={...arr[i],...data,id};
+  renderAll();
+  if(db){try{const r=db.collection(coll).doc(id);if(data===null)await r.delete();else{const {id:_,...b}=arr.find(x=>x.id===id);await r.set(window.SERVER_MODE?data:b)}}catch(e){toastErr(e)}}
+}
+const toInput=ms=>new Date(ms-new Date(ms).getTimezoneOffset()*60000).toISOString().slice(0,16);
+const fmtFull=t=>new Date(t).toLocaleString("vi-VN",{hour:"2-digit",minute:"2-digit",weekday:"short",day:"2-digit",month:"2-digit"});
+const fillTpl=(tpl,a)=>String(tpl||"").replace(/\{ten\}/g,a.name||"anh/chị").replace(/\{gio\}/g,a.time?fmtFull(a.time):"").replace(/\{dichvu\}/g,a.svc||"");
+function pushMsgs(chatId,list){const c=S.chats.find(x=>x.id===chatId);if(!c)return false;const at=Date.now();
+  saveChat(chatId,{messages:[...(c.messages||[]),...list.map((m,i)=>({at:at+i,...m}))].slice(-200),updatedAt:at});return true}
+function pushNv(chatId,text,by,extra){return pushMsgs(chatId,[{from:"nv",text,by:by||"",...(extra||{})}])}
+const remindAt=a=>a.time-(a.remindMin||0)*60000;
+const isDue=a=>a.status==="sap"&&a.remindMin>0&&!a.remindedAt&&Date.now()>=remindAt(a);
+let apptFilt="sap",editingAppt=null,confirmCamp=null,editingCamp=null;
+function apptRowV1(a,showPreview){
+  const id=esc(a.id);
+  const typ=a.type==="tai-kham"?'<span class="pill p-open">Tái khám</span>':'<span class="pill p-pub">Lịch hẹn</span>';
+  const st=a.status==="done"?'<span class="pill p-done">Đã đến</span>':a.status==="vang"?'<span class="pill p-wait">Không đến</span>':a.status==="huy"?'<span class="pill p-done">Huỷ</span>':(a.time<Date.now()?'<span class="pill p-wait">Quá giờ</span>':"")+(a.confirm==="ok"?' <span class="pill p-pub">Đã xác nhận</span>':a.confirm==="cho"?' <span class="pill p-wait">Chờ xác nhận</span>':"")+(a.source==="chat"?' <span class="sub">khách tự đặt</span>':"");
+  const rem=a.status!=="sap"?(a.remindedAt?"Đã nhắc":""):a.remindMin>0?(a.remindedAt?"Đã nhắc lúc "+fmt(a.remindedAt)+(a.remindVia?" qua "+esc(a.remindVia):""):"Sẽ nhắc lúc "+fmt(remindAt(a))):"Không nhắc";
+  let act="";
+  if(a.status==="sap"){if(a.remindMin>0&&!a.remindedAt)act+=`<button class="btn sm pri" data-remind="${id}">Gửi nhắc</button>`;act+=`<button class="btn sm" data-adone="${id}">Khách đã đến</button><button class="btn sm" data-avang="${id}">Không đến</button><button class="btn sm" data-ahuy="${id}">Huỷ lịch</button>`;if(a.confirm==="cho")act+=`<button class="btn sm" data-aok="${id}">Đã gọi, khách xác nhận</button>`}
+  if(a.status==="done"&&!a.followId)act+=`<button class="btn sm" data-follow="${id}:7">Hẹn tái khám sau 7 ngày</button><button class="btn sm" data-follow="${id}:30">sau 30 ngày</button>`;
+  act+=`<button class="btn sm" data-aedit="${id}">Sửa</button>`;
+  const prev=showPreview?`<div class="sub" style="margin-top:4px;font-style:italic">“${esc(fillTpl(a.type==="tai-kham"?S.settings.ftpl:S.settings.rtpl,a))}”</div>`:"";
+  return `<div class="row" style="flex-wrap:wrap"><div class="grow" style="min-width:220px"><b>${fmtFull(a.time)}</b> · ${chTag(a)}${esc(a.name)}${exTag(a)} ${typ} ${st}<div class="sub">${esc(a.svc||"")}${a.note?" · "+esc(a.note):""} · ${rem}</div>${prev}</div><div style="display:flex;gap:6px;flex-wrap:wrap">${act}</div></div>`;
+}
+function renderAppts(){
+  const due=S.appts.filter(isDue).sort((a,b)=>a.time-b.time);
+  $("#due-list").innerHTML=due.length?due.map(a=>apptRow(a,true)).join(""):`<div class="empty">Chưa có lịch nào đến giờ nhắc.${S.settings.a_remind?" Tin nhắc đang được gửi tự động.":""}</div>`;
+  const calls=S.appts.filter(needCall).sort((a,b)=>a.time-b.time);
+  const callHtml=calls.length?calls.map(a=>`<div class="row" style="flex-wrap:wrap"><div class="grow" style="min-width:200px">${chTag(a)}<b>${esc(a.name)}</b>${exTag(a)} · ${esc(a.phone||"chưa có số")}<div class="sub">${fmtFull(a.time)} · ${esc(a.svc||"")} · đã nhắc ${fmt(a.remindedAt)}, chưa trả lời</div></div><div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn sm pri" data-aok="${esc(a.id)}">Đã gọi, khách xác nhận</button><button class="btn sm" data-ahuy="${esc(a.id)}">Huỷ lịch</button></div></div>`).join(""):`<div class="empty">Không có lịch nào cần gọi.</div>`;
+  $("#call-list").innerHTML=callHtml;$("#ov-call").innerHTML=callHtml;
+  let list=S.appts.filter(a=>apptFilt==="done"?a.status!=="sap":a.status==="sap"&&(apptFilt!=="tai-kham"||a.type==="tai-kham"));
+  list.sort((a,b)=>apptFilt==="done"?b.time-a.time:a.time-b.time);
+  $("#appt-list").innerHTML=list.length?list.map(a=>apptRow(a,false)).join(""):`<div class="empty">${apptFilt==="done"?"Chưa có lịch nào đã xong.":"Chưa có lịch hẹn. Bấm \"Thêm lịch hẹn\" hoặc tạo từ một cuộc chat."}</div>`;
+}
+$("#appt-filters").onclick=e=>{const b=e.target.closest("[data-af]");if(!b)return;apptFilt=b.dataset.af;document.querySelectorAll("#appt-filters button").forEach(x=>x.setAttribute("aria-pressed",x===b));renderAppts()};
+function openApptV1(id,chatId){
+  editingAppt=id;const a=S.appts.find(x=>x.id===id);
+  $("#af-cust").innerHTML=`<option value="">Không chọn</option>`+sorted().map(c=>`<option value="${esc(c.id)}">${esc(c.name)} (${esc(chName(c))})</option>`).join("");
+  const cid=a?a.chatId||"":chatId||"";$("#af-cust").value=cid;
+  const chat=S.chats.find(x=>x.id===cid);
+  $("#af-name").value=a?a.name:(chat?chat.name:"");$("#af-type").value=a?a.type:"hen";
+  const def=new Date();def.setDate(def.getDate()+1);def.setHours(9,0,0,0);
+  $("#af-time").value=toInput(a?a.time:def.getTime());$("#af-svc").value=a?a.svc||"":"";$("#af-remind").value=String(a?a.remindMin:1440);$("#af-note").value=a?a.note||"":"";
+  $("#af-title").textContent=a?"Sửa lịch hẹn":"Thêm lịch hẹn";$("#af-del").hidden=!a;$("#af-del").dataset.sure="";$("#af-del").textContent="Xoá lịch";
+  if(tab!=="lich-hen")showTab("lich-hen");$("#appt-form-panel").hidden=false;$("#af-name").focus();
+}
+$("#new-appt").onclick=()=>openAppt(null);
+$("#af-cust").onchange=e=>{const c=S.chats.find(x=>x.id===e.target.value);if(c)$("#af-name").value=c.name};
+$("#af-cancel").onclick=()=>{$("#appt-form-panel").hidden=true};
+$("#af-del").onclick=()=>{const b=$("#af-del");if(!editingAppt)return;if(b.dataset.sure){saveDoc("appts",editingAppt,null);$("#appt-form-panel").hidden=true}else{b.dataset.sure="1";b.textContent="Bấm lần nữa để xoá"}};
+$("#appt-form").onsubmit=e=>{e.preventDefault();
+  const id=editingAppt||genId(),old=S.appts.find(x=>x.id===id)||{},cid=$("#af-cust").value,chat=S.chats.find(x=>x.id===cid);
+  const time=new Date($("#af-time").value).getTime();if(!time)return;
+  const remindMin=+$("#af-remind").value;const changed=time!==old.time||remindMin!==old.remindMin;
+  saveDoc("appts",id,{chatId:cid,name:$("#af-name").value.trim(),phone:chat?chat.phone||"":old.phone||"",channel:chat?chat.channel||"web":old.channel||"web",
+    type:$("#af-type").value,time,svc:$("#af-svc").value.trim(),remindMin,note:$("#af-note").value.trim(),status:old.status||"sap",
+    remindedAt:changed?null:old.remindedAt||null,remindVia:changed?"":old.remindVia||"",...(old.example?{example:true}:{})});
+  $("#appt-form-panel").hidden=true};
+function sendRemind(id,auto){const a=S.appts.find(x=>x.id===id);if(!a)return;
+  const text=fillTpl(a.type==="tai-kham"?S.settings.ftpl:S.settings.rtpl,a);
+  const ok=a.chatId&&pushNv(a.chatId,text,"Nhắc lịch",{apptId:id,actions:["ok","doi"]});
+  saveDoc("appts",id,{remindedAt:Date.now(),remindVia:ok?chName(a):"gọi điện (chưa có kênh chat)",confirm:ok?"cho":(a.confirm||"")});
+  if(auto)logAuto("Tự gửi nhắc lịch cho "+a.name+" ("+fmtFull(a.time)+")"+(ok?"":" — không có kênh chat, cần gọi điện"))}
+document.addEventListener("click",e=>{const t=e.target.closest("[data-remind],[data-adone],[data-avang],[data-aok],[data-ahuy],[data-follow],[data-aedit],[data-newappt],[data-csend],[data-cedit]");if(!t)return;const d=t.dataset;
+  if(d.remind)sendRemind(d.remind);else if(d.adone)markDone(d.adone);
+  else if(d.avang)saveDoc("appts",d.avang,{status:"vang"});else if(d.aok)saveDoc("appts",d.aok,{confirm:"ok",confirmAt:Date.now()});else if(d.ahuy)cancelAppt(d.ahuy);
+  else if(d.follow){const [i,n]=d.follow.split(":");addFollow(i,+n)}else if(d.aedit)openAppt(d.aedit);else if(d.newappt)openAppt(null,d.newappt);
+  else if(d.csend)sendCamp(d.csend);else if(d.cedit)openCamp(d.cedit)});
+
+/* ---- promotions ---- */
+const AUD={all:"Tất cả khách","seg-moi":"Khách mới","seg-quen":"Khách quen","seg-vip":"Khách VIP",web:"Khách từ website",fb:"Khách Facebook",zalo:"Khách Zalo",phone:"Khách có số điện thoại"};
+const audience=k=>{const seen=new Set();return sorted().filter(c=>c.channel!=="phone"&&(k==="all"?true:k==="phone"?!!c.phone:k.startsWith("seg-")?seg(c)===k.slice(4):k.startsWith("tag:")?(patients().find(p=>p.key===pkey(c))||{tags:[]}).tags.includes(k.slice(4)):(c.channel||"web")===k)).filter(promoOK).filter(c=>{const x=pkey(c);if(seen.has(x))return false;seen.add(x);return true})};
+function renderCamps(){
+  const list=[...S.camps].sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
+  $("#camp-list").innerHTML=list.length?list.map(c=>{const id=esc(c.id),n=audience(c.aud).length;
+    const st=c.sentAt?`<span class="pill p-done">Đã gửi tới ${c.sentCount||0} khách · ${fmt(c.sentAt)}</span>`:c.when?(c.when<=Date.now()?'<span class="pill p-wait">Đã đến giờ gửi</span>':`<span class="pill p-open">Hẹn gửi ${fmtFull(c.when)}</span>`):'<span class="pill p-done">Nháp</span>';
+    const act=c.sentAt?"":`<button class="btn sm pri" data-csend="${id}">${confirmCamp===c.id?"Bấm lần nữa để gửi tới "+n+" khách":"Gửi ngay"}</button>`;
+    return `<div class="row" style="flex-wrap:wrap"><div class="grow" style="min-width:220px"><b>${esc(c.name)}</b>${exTag(c)} ${st}<div class="sub">${esc(AUD[c.aud]||"")} (${n} khách)${c.expires?" · hết hạn "+fmtFull(c.expires)+(c.expiryAt?" · đã nhắc sắp hết hạn":""):""}</div><div class="sub ell" style="font-style:italic">“${esc(c.msg)}”</div></div><div style="display:flex;gap:6px;flex-wrap:wrap">${act}<button class="btn sm" data-cedit="${id}">Sửa</button></div></div>`}).join("")
+    :`<div class="empty">Chưa có chương trình nào. Bấm "Soạn tin khuyến mãi" để tạo.</div>`;
+}
+function sendCamp(id){const c=S.camps.find(x=>x.id===id);if(!c||c.sentAt)return;
+  if(confirmCamp!==id){confirmCamp=id;renderCamps();return}confirmCamp=null;sendCampNow(id)}
+function sendCampNow(id,auto){const c=S.camps.find(x=>x.id===id);if(!c||c.sentAt)return;
+  const list=audience(c.aud);list.forEach(ch=>pushNv(ch.id,fillTpl(c.msg,{name:ch.name}),"Khuyến mãi"));
+  saveDoc("camps",id,{sentAt:Date.now(),sentCount:list.length});
+  if(auto)logAuto("Tự gửi khuyến mãi \""+c.name+"\" tới "+list.length+" khách (đúng giờ hẹn)")}
+function campCount(){$("#cf-count").textContent="Sẽ gửi tới "+audience($("#cf-aud").value).length+" người"+(S.settings.a_needConsent?" (chỉ người đã đồng ý nhận tin)":"")+"."}
+$("#cf-aud").onchange=campCount;
+function openCamp(id){editingCamp=id;const c=S.camps.find(x=>x.id===id);
+  $("#cf-name").value=c?c.name:"";$("#cf-msg").value=c?c.msg:"Dạ em chào {ten}, tháng này bên em ưu đãi giảm 20% cho khách quen. Anh/chị nhắn em để đặt lịch nhé!";
+  $("#cf-aud").value=c?c.aud:"all";$("#cf-when").value=c&&c.when?toInput(c.when):"";$("#cf-exp").value=c&&c.expires?toInput(c.expires):"";
+  $("#cf-title").textContent=c?"Sửa chương trình":"Soạn tin khuyến mãi";$("#cf-del").hidden=!c;$("#cf-del").dataset.sure="";$("#cf-del").textContent="Xoá";
+  campCount();$("#camp-form-panel").hidden=false;$("#cf-name").focus()}
+$("#new-camp").onclick=()=>openCamp(null);
+$("#cf-cancel").onclick=()=>{$("#camp-form-panel").hidden=true};
+$("#cf-del").onclick=()=>{const b=$("#cf-del");if(!editingCamp)return;if(b.dataset.sure){saveDoc("camps",editingCamp,null);$("#camp-form-panel").hidden=true}else{b.dataset.sure="1";b.textContent="Bấm lần nữa để xoá"}};
+$("#camp-form").onsubmit=e=>{e.preventDefault();const id=editingCamp||genId(),old=S.camps.find(x=>x.id===id)||{};
+  const w=$("#cf-when").value?new Date($("#cf-when").value).getTime():null;
+  saveDoc("camps",id,{name:$("#cf-name").value.trim(),msg:$("#cf-msg").value.trim(),aud:$("#cf-aud").value,when:w,expires:$("#cf-exp").value?new Date($("#cf-exp").value).getTime():null,createdAt:old.createdAt||Date.now(),...(old.example?{example:true}:{})});
+  $("#camp-form-panel").hidden=true};
+
+/* ---- segments, waiting, staff ---- */
+const DAY=86400000;
+const visits=c=>apptsOfKey(pkey(c)).filter(a=>a.status==="done").length;
+const seg=c=>c.vip||visits(c)>=(+S.settings.a_vipMin||5)?"vip":visits(c)>=2?"quen":"moi";
+const SEG={moi:["Khách mới","p-open"],quen:["Khách quen","p-pub"],vip:["VIP","p-wait"]};
+const segPill=c=>{const s=SEG[seg(c)];return `<span class="pill ${s[1]}">${s[0]}</span>`};
+function waitMin(c){if(c.status!=="wait")return 0;const m=(c.messages||[]).filter(x=>x.from==="khach").slice(-1)[0];return m?Math.floor((Date.now()-m.at)/60000):0}
+const lateTag=c=>{const w=waitMin(c);return (c.alert?`<span class="late">${esc(c.alert)}</span> `:"")+(w>=(+S.settings.a_waitMin||5)?`<span class="late">Chờ ${w>=120?Math.floor(w/60)+" giờ":w+" phút"}</span>`:"")};
+const staffList=()=>S.settings.staff.split(",").map(s=>s.trim()).filter(Boolean);
+function pickStaff(){const st=staffList();if(!st.length)return"";const load=n=>S.chats.filter(c=>c.staff===n&&c.status!=="done").length;return st.slice().sort((a,b)=>load(a)-load(b))[0]}
+const needCall=a=>a.status==="sap"&&a.confirm==="cho"&&a.remindedAt&&(Date.now()-a.remindedAt>=(+S.settings.a_callH||3)*3600000||a.time-Date.now()<2*3600000);
+const services=()=>String(S.settings.services||"").split("\n").map(l=>{const [n,d]=l.split("|");return {name:(n||"").trim(),days:String(d||"").split(",").map(Number).filter(x=>x>0)}}).filter(s=>s.name);
+
+/* ---- log ---- */
+function logAuto(text){S.log=[{at:Date.now(),text},...S.log].slice(0,100);renderLog();
+  if(db)db.doc("config/log").set({items:S.log}).catch(()=>{})}
+function renderLog(){$("#auto-log").innerHTML=S.log.length?S.log.map(l=>`<div class="row"><span class="sub" style="min-width:90px">${fmt(l.at)}</span><div class="grow">${esc(l.text)}</div></div>`).join(""):`<div class="empty">Chưa có việc tự động nào chạy.</div>`}
+
+/* ---- opening hours & bot ---- */
+const norm=s=>String(s).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/đ/g,"d").trim();
+const hm=s=>{const [h,m]=String(s||"0:0").split(":");return (+h||0)*60+(+m||0)};
+function isOpenAt(t){const d=new Date(t),m=d.getHours()*60+d.getMinutes();return m>=hm(S.settings.open)&&m<hm(S.settings.close)}
+
+/* ---- widget: confirm buttons & self-booking ---- */
+let book={appt:null,day:0};
+function openBook(apptId){book={appt:apptId||null,day:0};$("#wg-book").hidden=false;renderBook()}
+function wgConfirm(id){const a=S.appts.find(x=>x.id===id);if(!a)return;saveDoc("appts",id,{confirm:"ok",confirmAt:Date.now()});
+  pushMsgs(a.chatId,[{from:"khach",text:"Tôi xác nhận lịch hẹn "+fmtFull(a.time)},{from:"nv",text:"Dạ cảm ơn anh/chị, hẹn gặp anh/chị lúc "+fmtFull(a.time)+" ạ!",by:"Trợ lý tự động"}]);logAuto(a.name+" đã bấm xác nhận lịch "+fmtFull(a.time))}
+$("#wg").addEventListener("click",e=>{const t=e.target.closest("#wb-open,#wb-close,[data-wday],[data-wslot],[data-wok],[data-wre]");if(!t)return;
+  if(t.id==="wb-open")openBook(null);else if(t.id==="wb-close")$("#wg-book").hidden=true;
+  else if(t.dataset.wday){book.day=+t.dataset.wday;renderBook()}else if(t.dataset.wslot)doBook(+t.dataset.wslot);
+  else if(t.dataset.wok)wgConfirm(t.dataset.wok);else if(t.dataset.wre)openBook(t.dataset.wre)});
+
+/* ---- automation runner ---- */
+function markReady(){if(S.ready)return;S.ready=true;setTimeout(runAuto,2500)}
+const lastSeen=c=>Math.max(c.updatedAt||0,...S.appts.filter(a=>a.chatId===c.id&&a.status==="done").map(a=>a.time));
+const winbackDue=c=>{const d=(+S.settings.a_winbackDays||90)*DAY,now=Date.now();return now-lastSeen(c)>d&&(!c.winbackAt||now-c.winbackAt>d)};
+const todayDM=()=>{const d=new Date();return d.getDate()+"/"+(d.getMonth()+1)};
+const bdayToday=c=>{if(!c.birthday)return false;const [d,m]=c.birthday.split("/").map(Number);return d+"/"+m===todayDM()&&c.bdayYear!==new Date().getFullYear()};
+let running=false;
+setInterval(runAuto,30000);
+
+/* ---- automation settings ---- */
+function fillAuto(){if($("#auto-form").contains(document.activeElement))return;
+  document.querySelectorAll("#auto-form [data-set]").forEach(el=>{const v=S.settings[el.dataset.set];if(el.type==="checkbox")el.checked=!!v;else el.value=v??""})}
+$("#auto-form").onsubmit=e=>{e.preventDefault();const data={};
+  document.querySelectorAll("#auto-form [data-set]").forEach(el=>{data[el.dataset.set]=el.type==="checkbox"?el.checked:el.dataset.num?(+el.value||DEF[el.dataset.set]):el.value});
+  saveSettings(data);$("#a-saved").textContent="Đã lưu";setTimeout(()=>$("#a-saved").textContent="",2000)};
+$("#go-report").onclick=()=>showTab("bao-cao");
+function renderAutoStats(){const sod=new Date();sod.setHours(0,0,0,0);const t0=sod.getTime();
+  const autoMsgs=by=>S.chats.reduce((n,c)=>n+(c.messages||[]).filter(m=>m.by===by&&m.at>=t0).length,0);
+  $("#st-book").textContent=S.appts.filter(a=>a.source==="chat").length+" lịch khách tự đặt";
+  $("#st-remind").textContent=autoMsgs("Nhắc lịch")+" tin nhắc hôm nay · "+S.appts.filter(needCall).length+" lịch cần gọi";
+  $("#st-bot").textContent=autoMsgs("Trợ lý tự động")+" câu trả lời tự động hôm nay";
+  $("#st-assign").textContent=staffList().map(n=>n+": "+S.chats.filter(c=>c.staff===n&&c.status!=="done").length+" khách").join(" · ")||"Chưa có nhân viên";
+  $("#st-care").textContent=S.appts.filter(a=>a.careSentAt).length+" khách đã được hỏi thăm";
+  $("#st-winback").textContent=S.chats.filter(c=>c.winbackAt).length+" khách cũ đã nhắn gọi lại";
+  $("#st-bday").textContent=S.chats.filter(c=>c.birthday).length+" khách có ngày sinh";
+  const cnt=k=>S.chats.filter(c=>seg(c)===k).length;$("#st-seg").textContent="Mới "+cnt("moi")+" · Quen "+cnt("quen")+" · VIP "+cnt("vip");
+  fillAuto()}
+
+/* ---- report ---- */
+let repRange=1;
+$("#rep-range").onclick=e=>{const b=e.target.closest("[data-r]");if(!b)return;repRange=+b.dataset.r;document.querySelectorAll("#rep-range button").forEach(x=>x.setAttribute("aria-pressed",x===b));renderReport()};
+function stats(start,end){const ap=S.appts.filter(a=>a.time>=start&&a.time<end),done=ap.filter(a=>a.status==="done").length,vang=ap.filter(a=>a.status==="vang").length;
+  const rem=S.appts.filter(a=>a.remindedAt>=start&&a.remindedAt<end),conf=rem.filter(a=>a.confirm==="ok").length;
+  const msgs=S.chats.flatMap(c=>c.messages||[]).filter(m=>m.at>=start&&m.at<end);
+  return {chats:S.chats.filter(c=>c.createdAt>=start&&c.createdAt<end).length,inMsg:msgs.filter(m=>m.from==="khach").length,autoMsg:msgs.filter(m=>m.from==="nv"&&m.by&&!staffList().includes(m.by)).length,
+    appts:ap.length,done,vang,noShow:done+vang?Math.round(vang*100/(done+vang)):null,rem:rem.length,conf:rem.length?Math.round(conf*100/rem.length):null,booked:S.appts.filter(a=>a.source==="chat"&&a.id&&a.time>=start).length}}
+function renderReportV1(){const sod=new Date();sod.setHours(0,0,0,0);const end=sod.getTime()+DAY,start=end-repRange*DAY;const r=stats(start,end);
+  const tiles=[[r.chats,"Cuộc chat mới"],[r.inMsg,"Tin nhắn khách gửi"],[r.autoMsg,"Tin tự động đã gửi"],[r.appts,"Lịch hẹn"],[r.done,"Khách đã đến"],[r.noShow==null?"—":r.noShow+"%","Tỉ lệ không đến"],[r.rem,"Tin nhắc đã gửi"],[r.conf==null?"—":r.conf+"%","Tỉ lệ khách xác nhận"],[r.vang,"Khách không đến"]];
+  $("#rep-tiles").innerHTML=tiles.map(t=>`<div class="tile"><div class="n">${esc(t[0])}</div><div class="l">${t[1]}</div></div>`).join("");
+  // chart: last 7 days, chats vs appointments
+  const days=[...Array(7)].map((_,i)=>{const s=end-(7-i)*DAY;const st=stats(s,s+DAY);return {l:new Date(s).toLocaleDateString("vi-VN",{day:"2-digit",month:"2-digit"}),a:st.chats,b:st.appts}});
+  const max=Math.max(1,...days.map(d=>Math.max(d.a,d.b)));const W=560,H=180,pl=28,pb=24,bw=(W-pl)/7;const y=v=>H-pb-(v/max)*(H-pb-12);
+  let svg=`<svg class="chart" viewBox="0 0 ${W} ${H}" width="100%" style="min-width:420px;max-width:${W}px" role="img" aria-label="Cuộc chat mới và lịch hẹn theo ngày">`;
+  [...new Set([0,Math.ceil(max/2),max])].forEach(v=>{svg+=`<line class="grid" x1="${pl}" x2="${W}" y1="${y(v)}" y2="${y(v)}"/><text x="${pl-6}" y="${y(v)+4}" text-anchor="end">${v}</text>`});
+  days.forEach((d,i)=>{const x=pl+i*bw+bw*0.18,w=bw*0.3;svg+=`<rect class="bar" x="${x}" y="${y(d.a)}" width="${w}" height="${H-pb-y(d.a)}" rx="2"><title>${d.a} chat</title></rect><rect class="bar2" x="${x+w+2}" y="${y(d.b)}" width="${w}" height="${H-pb-y(d.b)}" rx="2"><title>${d.b} lịch hẹn</title></rect><text x="${pl+i*bw+bw/2}" y="${H-6}" text-anchor="middle">${d.l}</text>`});
+  svg+=`</svg><div class="sub" style="display:flex;gap:14px;margin-top:6px"><span><span style="display:inline-block;width:10px;height:10px;background:var(--accent);border-radius:2px"></span> Cuộc chat mới</span><span><span style="display:inline-block;width:10px;height:10px;background:var(--warn);border-radius:2px"></span> Lịch hẹn</span></div>`;
+  $("#rep-chart").innerHTML=svg;
+  const t=stats(end-DAY,end),tm=stats(end,end+DAY);
+  $("#rep-text").textContent=`Báo cáo ngày ${new Date().toLocaleDateString("vi-VN")}\n- Cuộc chat mới: ${t.chats} (tin khách gửi: ${t.inMsg})\n- Tin tự động đã gửi: ${t.autoMsg}\n- Lịch hẹn hôm nay: ${t.appts} · đã đến ${t.done} · không đến ${t.vang}${t.noShow==null?"":" ("+t.noShow+"%)"}\n- Tin nhắc đã gửi: ${t.rem}${t.conf==null?"":" · khách xác nhận "+t.conf+"%"}\n- Lịch hẹn ngày mai: ${tm.appts}\n- Khách đang chờ trả lời: ${S.chats.filter(c=>c.status==="wait").length} · lịch cần gọi xác nhận: ${S.appts.filter(needCall).length}`}
+$("#rep-copy").onclick=()=>{const txt=$("#rep-text").textContent;const done=()=>{$("#rep-copied").textContent="Đã sao chép";setTimeout(()=>$("#rep-copied").textContent="",2000)};
+  try{navigator.clipboard.writeText(txt).then(done,()=>{const r=document.createRange();r.selectNodeContents($("#rep-text"));getSelection().removeAllRanges();getSelection().addRange(r)})}catch(e){}};
+
+/* ===== Phòng khám: hồ sơ gộp kênh, bác sĩ, danh sách chờ, kịch bản, phân quyền, báo cáo phễu ===== */
+const AUTO_BY=["Trợ lý tự động","Nhắc lịch","Chăm sóc sau hẹn","Khảo sát","Gọi lại khách cũ","Chúc mừng sinh nhật","Khuyến mãi","Nhắc ưu đãi","Danh sách chờ"];
+const isAutoMsg=m=>m.from==="nv"&&AUTO_BY.includes(m.by);
+const normPhone=p=>{const d=String(p||"").replace(/\D/g,"");return d.startsWith("84")?"0"+d.slice(2):d};
+const pkey=c=>normPhone(c.phone)||("c:"+c.id);
+const apptsOfKey=k=>S.appts.filter(a=>{const c=S.chats.find(x=>x.id===a.chatId);return (c&&pkey(c)===k)||(!!normPhone(a.phone)&&normPhone(a.phone)===k)});
+const promoOK=c=>!S.settings.a_needConsent||S.chats.some(x=>pkey(x)===pkey(c)&&x.consent===true);
+function patients(){const m=new Map();
+  sorted().forEach(c=>{const k=pkey(c);if(!m.has(k))m.set(k,{key:k,chats:[],primary:c});m.get(k).chats.push(c)});
+  return [...m.values()].map(p=>{const ap=apptsOfKey(p.key),done=ap.filter(a=>a.status==="done");
+    const tags=new Set();done.forEach(a=>a.svc&&tags.add(a.svc));p.chats.forEach(c=>(c.tags||[]).forEach(t=>tags.add(t)));
+    return {...p,name:p.primary.name,phone:p.chats.map(c=>c.phone).find(Boolean)||"",appts:ap,visits:done.length,
+      last:Math.max(0,...done.map(a=>a.time)),tags:[...tags],consent:p.chats.some(c=>c.consent===true),channels:[...new Set(p.chats.map(c=>c.channel||"web"))]}})}
+const patientTags=()=>[...new Set(patients().flatMap(p=>p.tags))].sort();
+function firstResp(c){const ms=c.messages||[];const i=ms.findIndex(m=>m.from==="khach");if(i<0)return null;
+  const r=ms.slice(i+1).find(m=>m.from==="nv"&&!isAutoMsg(m));return r?Math.max(0,Math.round((r.at-ms[i].at)/60000)):null}
+const fmtMin=m=>m==null?"—":m<60?m+" phút":Math.floor(m/60)+" giờ "+(m%60)+" phút";
+
+/* --- doctors & slots --- */
+const doctors=()=>String(S.settings.doctors||"").split("\n").map(l=>{const [n,s]=l.split("|");return {name:(n||"").trim(),svcs:String(s||"").split(",").map(x=>x.trim()).filter(Boolean)}}).filter(d=>d.name);
+const docsFor=svc=>doctors().filter(d=>!svc||!d.svcs.length||d.svcs.some(x=>x.toLowerCase()===String(svc).toLowerCase()));
+function busy(doc,t,exceptId){const step=(+S.settings.slotMin||30)*60000;
+  return S.appts.some(a=>a.status==="sap"&&a.id!==exceptId&&(!doc||!a.doctor||a.doctor===doc)&&Math.abs(a.time-t)<step)}
+function freeDoctor(svc,t,pref,exceptId){if(pref)return busy(pref,t,exceptId)?null:pref;
+  const ds=docsFor(svc);if(!ds.length)return busy("",t,exceptId)?null:"";const d=ds.find(d=>!busy(d.name,t,exceptId));return d?d.name:null}
+function freeSlots(day,svc,doc,exceptId){const s=S.settings,step=+s.slotMin||30,d=new Date();d.setHours(0,0,0,0);d.setDate(d.getDate()+day);
+  const out=[];for(let m=hm(s.open);m+step<=hm(s.close);m+=step){const t=d.getTime()+m*60000;if(t<Date.now()+30*60000)continue;
+    const dr=freeDoctor(svc,t,doc,exceptId);if(dr!==null)out.push({t,doctor:dr})}return out}
+
+/* --- widget: booking with doctor --- */
+function renderBook(){const svs=services();const a=book.appt&&S.appts.find(x=>x.id===book.appt);
+  if($("#wb-svc").dataset.k!==svs.map(s=>s.name).join("|")){$("#wb-svc").dataset.k=svs.map(s=>s.name).join("|");$("#wb-svc").innerHTML=svs.map(s=>`<option>${esc(s.name)}</option>`).join("")}
+  const svc=a?a.svc:$("#wb-svc").value;
+  const ds=docsFor(svc);const cur=$("#wb-doc").value;
+  $("#wb-doc").innerHTML=`<option value="">Bác sĩ nào cũng được</option>`+ds.map(d=>`<option ${d.name===cur?"selected":""}>${esc(d.name)}</option>`).join("");
+  if(a&&a.doctor&&!cur)$("#wb-doc").value=a.doctor;
+  $("#wb-svc-wrap").hidden=!!a;$("#wb-doc-wrap").hidden=!ds.length;$("#wb-title").textContent=a?"Dời lịch hẹn":"Đặt lịch hẹn";
+  const days=[...Array(7)].map((_,i)=>{const d=new Date();d.setDate(d.getDate()+i);return i===0?"Hôm nay":i===1?"Ngày mai":d.toLocaleDateString("vi-VN",{weekday:"short",day:"2-digit",month:"2-digit"})});
+  $("#wb-days").innerHTML=days.map((l,i)=>`<button type="button" data-wday="${i}" aria-pressed="${i===book.day}">${l}</button>`).join("");
+  const sl=freeSlots(book.day,svc,$("#wb-doc").value,book.appt);
+  $("#wb-slots").innerHTML=sl.length?sl.map(x=>`<button type="button" data-wslot="${x.t}" data-wdoc="${esc(x.doctor)}">${new Date(x.t).toLocaleTimeString("vi-VN",{hour:"2-digit",minute:"2-digit"})}</button>`).join(""):`<span class="sub">Hết giờ trống, chọn ngày khác nhé.</span>`}
+$("#wb-svc").onchange=()=>{$("#wb-doc").value="";renderBook()};$("#wb-doc").onchange=renderBook;
+function doBook(t,doctor){const c=S.chats.find(x=>x.id===myChat);if(!c)return;const when=fmtFull(t);const withDoc=doctor?" với "+doctor:"";
+  if(book.appt){const a=S.appts.find(x=>x.id===book.appt);const oldT=a&&a.time;
+    saveDoc("appts",book.appt,{time:t,doctor:doctor||(a&&a.doctor)||"",confirm:"ok",confirmAt:Date.now(),remindedAt:null,remind2At:null,remindVia:""});
+    pushMsgs(myChat,[{from:"khach",text:"Tôi muốn dời lịch sang "+when},{from:"nv",text:"Dạ em đã dời lịch "+(a&&a.svc||"")+" sang "+when+withDoc+". Hẹn gặp anh/chị ạ!",by:"Trợ lý tự động"}]);
+    logAuto(c.name+" tự dời lịch sang "+when);if(a&&oldT)onSlotFreed(oldT,a.doctor,a.svc)}
+  else{const svc=$("#wb-svc").value;const id=genId();
+    saveDoc("appts",id,{chatId:myChat,name:c.name,phone:c.phone||"",channel:c.channel||"web",type:"hen",time:t,svc,doctor:doctor||"",remindMin:t-Date.now()>DAY?(+S.settings.a_r1||1440):60,note:"Khách tự đặt qua chat",status:"sap",confirm:"ok",remindedAt:null,remindVia:"",source:"chat",createdAt:Date.now()});
+    pushMsgs(myChat,[{from:"khach",text:"Tôi muốn đặt lịch "+svc+" lúc "+when},{from:"nv",text:"Dạ em đã đặt lịch "+svc+" lúc "+when+withDoc+" cho anh/chị. Bên em sẽ nhắn nhắc trước giờ hẹn ạ.",by:"Trợ lý tự động"}]);
+    logAuto(c.name+" tự đặt lịch "+svc+" lúc "+when+withDoc)}
+  $("#wg-book").hidden=true}
+
+/* --- widget: messages with action buttons --- */
+let wgTyping=null;
+function wgActs(m){
+  if(m.offerId){const w=S.wait.find(x=>x.id===m.offerId);if(!w)return"";if(w.status==="xong")return`<small>✓ Đã nhận lịch</small>`;if(w.status!=="moi"||!w.offer||w.offer.at>m.at+1000||w.offer.at<m.at-1000)return"";
+    return `<div class="quick" style="margin-top:6px"><button type="button" data-wtake="${esc(w.id)}">Nhận lịch này</button><button type="button" data-wno="${esc(w.id)}">Không, cảm ơn</button></div>`}
+  if(!m.apptId||!m.actions)return"";const a=S.appts.find(x=>x.id===m.apptId);if(!a)return"";
+  if(m.actions.includes("gmap")){const u=safeUrl(S.settings.a_review);return u?`<div class="quick" style="margin-top:6px"><a class="btn sm pri" href="${esc(u)}" target="_blank" rel="noopener" data-wgmap="${esc(a.id)}">Đánh giá trên Google Maps ★</a></div>`:""}
+  if(m.actions.includes("rate")){if(a.rating)return`<small>Bạn đã chấm ${a.rating}/5. Cảm ơn bạn!</small>`;
+    return `<div class="quick" style="margin-top:6px">${[1,2,3,4,5].map(n=>`<button type="button" data-wrate="${esc(a.id)}:${n}" aria-label="${n} sao">${n} ★</button>`).join("")}</div>`}
+  if(a.confirm==="ok")return`<small>✓ Đã xác nhận ${fmtFull(a.time)}</small>`;if(a.status!=="sap")return"";
+  return `<div class="quick" style="margin-top:6px"><button type="button" data-wok="${esc(a.id)}">Xác nhận</button><button type="button" data-wre="${esc(a.id)}">Dời lịch</button></div>`}
+function renderWidget(){const s=S.settings;
+  document.documentElement.style.setProperty("--wg",/^#[0-9a-f]{6}$/i.test(s.color)?s.color:DEF.color);
+  $("#wg-title").textContent=s.title;$("#wg-sub").textContent="Giờ làm việc: "+s.open+" – "+s.close;
+  const alt=[];if(s.zalo)alt.push("Zalo: "+s.zalo);if(s.fb)alt.push("Messenger: "+s.fb);
+  const c=myChat&&S.chats.find(x=>x.id===myChat);
+  $("#wg-alt").innerHTML=(s.a_book?`<button type="button" class="btn sm pri" id="wb-open">Đặt lịch hẹn</button>`:"")+(c&&!c.handoff?`<button type="button" class="btn sm" id="wg-human">Gặp nhân viên</button>`:"")+alt.map(a=>`<span>${esc(a)}</span>`).join("");
+  $("#wg-intro").hidden=!!c;$("#wg-chat").hidden=!c;
+  const msgs=[{from:"nv",text:s.greet,at:c?c.createdAt:null},...(c?c.messages||[]:[])].filter(m=>m.from!=="sys");
+  const box=$("#wg-msgs");box.innerHTML=msgs.map(m=>`<div class="msg ${m.from==="nv"?"nv":"khach"}">${esc(m.text)}${wgActs(m)}${m.at?`<small>${fmt(m.at)}</small>`:""}</div>`).join("")+(c&&wgTyping===c.id?`<div class="msg nv" style="opacity:.75">Đang soạn tin…</div>`:"");box.scrollTop=box.scrollHeight;
+  $("#wg-phone").closest(".f").hidden=!s.askPhone;
+}
+$("#wg-intro").onsubmit=e=>{e.preventDefault();const id=genId();myChat=id;ls.set("wg-chat-id",id);const now=Date.now();
+  const staff=S.settings.a_assign?pickStaff():"";const name=$("#wg-name").value.trim()||"Khách";const consent=$("#wg-consent").checked;
+  saveChat(id,{channel:"web",name,phone:$("#wg-phone").value.trim(),page:"/trang-chu",source:$("#sim-src").value,status:"wait",unread:true,createdAt:now,updatedAt:now,staff,consent,consentAt:consent?now:null,messages:[{from:"sys",text:"Khách bắt đầu cuộc trò chuyện"+(consent?" (đồng ý nhận tin ưu đãi)":""),at:now}]});
+  if(staff)logAuto("Giao khách "+name+" cho "+staff);
+  setTimeout(()=>$("#wg-input").focus(),0)};
+$("#wg").addEventListener("click",e=>{const t=e.target.closest("#wg-human,[data-wrate],[data-wtake],[data-wno]");if(!t)return;
+  if(t.id==="wg-human"){const open=isOpenAt(Date.now());saveChat(myChat,{handoff:true,alert:"Muốn gặp nhân viên",status:"wait",unread:true});
+    pushMsgs(myChat,[{from:"khach",text:"Tôi muốn nói chuyện với nhân viên"},{from:"nv",text:open?"Dạ em đã báo nhân viên, anh/chị chờ em một chút nhé ạ.":"Dạ hiện đang ngoài giờ làm việc, em đã báo nhân viên. Sáng mai vào ca sẽ có người nhắn lại anh/chị sớm nhất ạ.",by:"Trợ lý tự động"}]);logAuto("Khách xin gặp nhân viên");}
+  else if(t.dataset.wrate){const [id,n]=t.dataset.wrate.split(":");rateAppt(id,+n)}
+  else if(t.dataset.wtake)takeOffer(t.dataset.wtake);else if(t.dataset.wno)declineOffer(t.dataset.wno)});
+// slot clicks carry the doctor now
+$("#wb-slots").addEventListener("click",e=>{const b=e.target.closest("[data-wslot]");if(!b)return;e.stopPropagation();doBook(+b.dataset.wslot,b.dataset.wdoc||"")},true);
+
+/* --- scripts (kịch bản) & bot --- */
+const DEFAULT_SCRIPTS=JSON.parse(document.getElementById("default-scripts").textContent);
+const activeScripts=()=>(S.scripts.length?S.scripts:DEFAULT_SCRIPTS).filter(s=>s.enabled!==false).sort((a,b)=>(a.order||50)-(b.order||50));
+const normWords=s=>norm(s).replace(/[^a-z0-9]+/g," ").trim();
+const vnWords=s=>String(s).toLowerCase().normalize("NFC").replace(/[^\p{L}\p{N}]+/gu," ").trim();
+function matchScript(text){const list=activeScripts();
+  // pass 1 keeps Vietnamese accents ("đau" ≠ "đâu"); pass 2 ignores them for people who type without accents
+  const acc=norm(text)!==String(text).toLowerCase().trim();const passes=[[vnWords," "+vnWords(text)+" "]];if(!acc)passes.push([normWords," "+normWords(text)+" "]);
+  const hitWith=(f,n,s)=>(s.keys||[]).reduce((sum,k)=>{const nk=f(k);return sum+(nk&&n.includes(" "+nk+" ")?nk.split(" ").length:0)},0);
+  for(const [f,n] of passes){const urg=list.find(s=>s.urgent&&hitWith(f,n,s)>0);if(urg)return urg}
+  for(const [f,n] of passes){let best=null,bs=0;list.filter(s=>!s.urgent&&!s.low&&!s.fallback).forEach(s=>{const h=hitWith(f,n,s);if(h>bs){bs=h;best=s}});if(best)return best}
+  for(const [f,n] of passes){const low=list.find(s=>s.low&&hitWith(f,n,s)>0);if(low)return low}
+  return list.find(s=>s.fallback)||null}
+const fillVars=(t,c)=>String(t||"").replace(/\{mo\}/g,S.settings.open).replace(/\{dong\}/g,S.settings.close).replace(/\{gia_kham\}/g,S.settings.gia_kham).replace(/\{dia_chi\}/g,S.settings.dia_chi)
+  .replace(/\{bao_hiem\}/g,S.settings.bao_hiem).replace(/\{bac_si\}/g,S.settings.bac_si).replace(/\{ten\}/g,(c&&c.name)||"anh/chị");
+const CTA_TEXT="Anh/chị bấm \"Đặt lịch hẹn\" ngay trong khung chat để chọn giờ khám nhé.";
+const PHONE_TEXT="Anh/chị để lại số điện thoại để nhân viên gọi lại tư vấn kỹ hơn nhé.";
+function composeReply(sc,c,open){const rs=(sc.replies||[]).filter(Boolean);let t=rs.length?rs[Math.floor(Math.random()*rs.length)]:"";
+  if(sc.fallback&&!open)t="Dạ hiện bên em đang ngoài giờ làm việc ({mo} – {dong}). Em đã ghi nhận câu hỏi, nhân viên sẽ trả lời anh/chị khi vào ca ạ.";
+  t=fillVars(t,c);if(sc.cta&&S.settings.a_book)t+=" "+CTA_TEXT;if(sc.askPhone&&c&&!c.phone)t+=" "+PHONE_TEXT;
+  if(c&&!c.botIntro&&!sc.urgent)t="Em là trợ lý tự động của phòng khám ạ. "+t;return t}
+function botReply(chatId,text){const s=S.settings;if(s.a_bot==="tat")return;const c=S.chats.find(x=>x.id===chatId);if(!c)return;
+  const open=isOpenAt(Date.now());const sc=matchScript(text);if(!sc)return;
+  const staffActive=(c.messages||[]).some(m=>m.from==="nv"&&!isAutoMsg(m)&&Date.now()-m.at<30*60000);
+  const ph=!sc.urgent&&text.replace(/[.\s-]/g,"").match(/(\+84|0)\d{9,10}/);
+  if(!sc.urgent){if(c.handoff||staffActive)return;if(s.a_bot==="ngoai-gio"&&open&&!ph)return}
+  let reply;
+  if(ph&&!c.phone){saveChat(chatId,{phone:ph[0]});reply="Dạ em đã lưu số "+ph[0]+" rồi ạ. Nhân viên sẽ gọi lại cho anh/chị sớm nhất.";logAuto("Trợ lý lưu số điện thoại của "+c.name)}
+  else reply=composeReply(sc,c,open);
+  if(sc.alert)saveChat(chatId,{alert:sc.alert,status:"wait",unread:true});
+  if(sc.urgent)logAuto("KHẨN CẤP: "+c.name+" nhắn \""+text.slice(0,60)+"\". Cần gọi ngay.");
+  wgTyping=chatId;renderWidget();
+  setTimeout(()=>{wgTyping=null;pushNv(chatId,reply,"Trợ lý tự động",{scriptId:sc.id||""});if(!c.botIntro)saveChat(chatId,{botIntro:true})},Math.min(3200,900+reply.length*10))}
+function renderScripts(){const box=$("#script-list");if(box.contains(document.activeElement))return;
+  const list=(S.scripts.length?S.scripts:DEFAULT_SCRIPTS).slice().sort((a,b)=>(a.order||50)-(b.order||50));
+  $("#sc-default-note").hidden=!!S.scripts.length;
+  const used=id=>S.chats.reduce((n,c)=>n+(c.messages||[]).filter(m=>m.scriptId===id).length,0);
+  box.innerHTML=list.map(s=>`<form class="auto-card" data-script="${esc(s.id)}">
+    <h3><input type="checkbox" name="enabled" ${s.enabled!==false?"checked":""} aria-label="Bật">${esc(s.name)} ${s.urgent?'<span class="pill p-wait">Ưu tiên cao nhất</span>':""}${s.fallback?'<span class="pill p-done">Khi không khớp</span>':""}</h3>
+    <div class="f"><label>Tên nhóm</label><input name="name" value="${esc(s.name)}"></div>
+    ${s.fallback?"":`<div class="f"><label>Từ khoá (cách nhau dấu phẩy)</label><textarea name="keys" style="min-height:60px">${esc((s.keys||[]).join(", "))}</textarea></div>`}
+    <div class="f"><label>Câu trả lời (nhiều câu thì cách nhau một dòng trống, trợ lý chọn ngẫu nhiên)</label><textarea name="replies" style="min-height:110px">${esc((s.replies||[]).join("\n\n"))}</textarea></div>
+    <div class="inl"><label class="chk"><input type="checkbox" name="cta" ${s.cta?"checked":""}> Mời đặt lịch</label><label class="chk"><input type="checkbox" name="askPhone" ${s.askPhone?"checked":""}> Xin số điện thoại</label></div>
+    <div class="f"><label>Báo nhân viên với nhãn (bỏ trống nếu không cần)</label><input name="alert" value="${esc(s.alert||"")}"></div>
+    <div style="display:flex;gap:8px;align-items:center"><button class="btn sm pri" type="submit">Lưu</button><span class="sub">Đã dùng ${used(s.id)} lần</span>${S.scripts.length&&!s.urgent&&!s.fallback?`<button class="btn sm" type="button" data-scdel="${esc(s.id)}" style="margin-left:auto;color:var(--bad)">Xoá</button>`:""}</div></form>`).join("")}
+$("#script-list").addEventListener("submit",e=>{e.preventDefault();const f=e.target.closest("[data-script]");if(!f)return;const id=f.dataset.script;
+  const base=(S.scripts.find(x=>x.id===id)||DEFAULT_SCRIPTS.find(x=>x.id===id)||{});const g=n=>f.elements[n];
+  const data={...base,name:g("name").value.trim()||base.name,keys:g("keys")?g("keys").value.split(",").map(x=>x.trim()).filter(Boolean):(base.keys||[]),
+    replies:g("replies").value.split(/\n\s*\n/).map(x=>x.trim()).filter(Boolean),cta:g("cta").checked,askPhone:g("askPhone").checked,alert:g("alert").value.trim(),enabled:g("enabled").checked};
+  delete data.id;if(!S.scripts.length){DEFAULT_SCRIPTS.forEach(s=>{if(s.id!==id){const {id:_,...b}=s;saveDoc("scripts",s.id,b)}})}
+  document.activeElement&&document.activeElement.blur();saveDoc("scripts",id,data);logAccess("Sửa kịch bản \""+data.name+"\"")});
+$("#script-list").addEventListener("click",e=>{const b=e.target.closest("[data-scdel]");if(!b)return;if(b.dataset.sure){saveDoc("scripts",b.dataset.scdel,null)}else{b.dataset.sure="1";b.textContent="Bấm lần nữa để xoá"}});
+$("#sc-new").onclick=()=>{const id="sc-"+genId();if(!S.scripts.length)DEFAULT_SCRIPTS.forEach(s=>{const {id:_,...b}=s;saveDoc("scripts",s.id,b)});
+  saveDoc("scripts",id,{name:"Nhóm câu hỏi mới",order:50,keys:[],replies:["Dạ …"],cta:true,askPhone:false,alert:"",enabled:true})};
+$("#sc-test-btn").onclick=()=>{const q=$("#sc-test").value.trim();if(!q)return;const sc=matchScript(q);const fake={name:"anh/chị",phone:"",botIntro:true};
+  $("#sc-test-out").innerHTML=sc?`<div class="sub">Khớp kịch bản: <b>${esc(sc.name)}</b>${sc.alert?` · báo nhân viên "${esc(sc.alert)}"`:""}</div><div class="msg nv" style="max-width:none;margin-top:6px">${esc(composeReply(sc,fake,isOpenAt(Date.now())))}</div>`:`<div class="sub">Trợ lý đang tắt hoặc chưa có kịch bản.</div>`};
+$("#sc-test").onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();$("#sc-test-btn").click()}};
+$("#info-form").onsubmit=e=>{e.preventDefault();saveSettings({gia_kham:$("#i-gia").value.trim(),dia_chi:$("#i-dc").value.trim(),bao_hiem:$("#i-bh").value.trim(),bac_si:$("#i-bs").value.trim()});$("#i-saved").textContent="Đã lưu";setTimeout(()=>$("#i-saved").textContent="",2000)};
+function fillInfo(){if($("#info-form").contains(document.activeElement))return;$("#i-gia").value=S.settings.gia_kham;$("#i-dc").value=S.settings.dia_chi;$("#i-bh").value=S.settings.bao_hiem;$("#i-bs").value=S.settings.bac_si}
+
+/* --- inbox: staff reply clears alerts, thread header --- */
+function sendReply(){const t=$("#reply").value.trim();if(!t||!sel)return;$("#reply").value="";const c=S.chats.find(x=>x.id===sel);
+  const msgs=[...(c.messages||[]),{from:"nv",text:t,at:Date.now(),by:c.staff||"Nhân viên"}].slice(-200);
+  saveChat(sel,{messages:msgs,updatedAt:Date.now(),status:"open",unread:false,alert:""})}
+const renderThreadBase=renderThreadV1;
+function renderThreadV5(){renderThreadBase();const c=S.chats.find(x=>x.id===sel);if(!c)return;
+  const extra=document.createElement("div");extra.className="sub";extra.style.cssText="width:100%;display:flex;gap:10px;flex-wrap:wrap;align-items:center";
+  extra.innerHTML=`${c.alert?`<span class="late">${esc(c.alert)}</span>`:""}<span>Phản hồi đầu: ${fmtMin(firstResp(c))}</span>${c.source?`<span>Nguồn: ${esc(c.source)}</span>`:""}<span>${c.consent?"Đồng ý nhận ưu đãi":"Chưa đồng ý nhận ưu đãi"}</span>${c.handoff?`<span>Khách xin gặp nhân viên, trợ lý tạm dừng</span>`:""}<button class="btn sm" data-prof="${esc(pkey(c))}">Hồ sơ bệnh nhân</button>`;
+  $("#thead").appendChild(extra)}
+
+/* --- patients (hồ sơ gộp kênh) --- */
+let profKey=null,ptQuery="";
+function renderCustomers(){const q=norm(ptQuery);const list=patients().filter(p=>!q||norm(p.name+" "+p.phone+" "+p.tags.join(" ")).includes(q));
+  $("#cust").innerHTML=list.length?list.map(p=>`<tr><td><b>${esc(p.name)}</b>${exTag(p.primary)}${p.chats.length>1?` <span class="sub">(${p.chats.length} cuộc chat)</span>`:""}</td><td>${p.channels.map(ch=>chTag({channel:ch})).join("")}</td><td class="num">${esc(p.phone||"—")}</td><td>${segPill(p.primary)}</td><td>${p.tags.map(t=>`<span class="pill p-done">${esc(t)}</span>`).join(" ")||"—"}</td><td class="num">${p.visits}</td><td class="num">${p.last?fmt(p.last):"—"}</td><td>${p.consent?"Có":"Chưa"}</td><td><button class="btn sm" data-prof="${esc(p.key)}">Hồ sơ</button></td></tr>`).join("")
+    :`<tr><td colspan="9" class="empty">Chưa có bệnh nhân nào khớp.</td></tr>`;
+  if(profKey)renderProfile()}
+$("#pt-search").oninput=e=>{ptQuery=e.target.value;renderCustomers()};
+document.addEventListener("click",e=>{const b=e.target.closest("[data-prof]");if(!b)return;openProfile(b.dataset.prof)});
+function openProfile(k){profKey=k;if(tab!=="khach-hang")showTab("khach-hang");renderProfile();const p=patients().find(x=>x.key===k);if(p)logAccess("Mở hồ sơ bệnh nhân "+p.name);$("#prof").scrollIntoView({block:"start"})}
+function renderProfile(){const box=$("#prof");const p=patients().find(x=>x.key===profKey);box.hidden=!p;if(!p||box.contains(document.activeElement))return;
+  const canNote=role!=="le-tan";const c=p.primary;
+  box.innerHTML=`<h3 style="display:flex;justify-content:space-between;gap:8px">Hồ sơ: ${esc(p.name)}<button class="btn sm" type="button" id="prof-close">Đóng</button></h3>
+  <div class="form">
+    <div class="inl"><div class="grow"><div class="sub">Điện thoại</div><b class="num">${esc(p.phone||"chưa có")}</b></div><div class="grow"><div class="sub">Nhóm</div>${segPill(c)}</div><div class="grow"><div class="sub">Số lần đến</div><b>${p.visits}</b></div><div class="grow"><div class="sub">Nhận tin ưu đãi</div><button class="btn sm" type="button" id="prof-consent">${p.consent?"Đã đồng ý · Huỷ đồng ý":"Chưa đồng ý · Ghi nhận đồng ý"}</button></div></div>
+    <div><div class="sub">Các kênh đã liên hệ</div>${p.chats.map(x=>`<div class="row" style="padding:6px 0">${chTag(x)}<span class="grow">${esc(x.name)} · ${fmt(x.updatedAt)} · ${esc(lastText(x)).slice(0,80)}</span><button class="btn sm" data-open="${esc(x.id)}">Mở chat</button></div>`).join("")}</div>
+    <div><div class="sub">Thẻ dịch vụ (tự gắn theo dịch vụ đã làm, có thể thêm tay)</div><div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:4px">${p.tags.map(t=>`<span class="pill p-done">${esc(t)}</span>`).join("")}<input id="prof-tag" class="btn sm" placeholder="Thêm thẻ…" style="width:140px"></div></div>
+    <div class="f"><label for="prof-note">Ghi chú của bác sĩ</label>${canNote?`<textarea id="prof-note">${esc(c.note||"")}</textarea><div><button class="btn sm pri" type="button" id="prof-note-save">Lưu ghi chú</button></div>`:`<div class="note">Chỉ bác sĩ và quản lý xem được ghi chú này.</div>`}</div>
+    <div><div class="sub">Lịch sử lịch hẹn</div><div class="tbl-wrap"><table><thead><tr><th>Thời gian</th><th>Dịch vụ</th><th>Bác sĩ</th><th>Loại</th><th>Trạng thái</th><th>Đánh giá</th></tr></thead><tbody>${p.appts.slice().sort((a,b)=>b.time-a.time).map(a=>`<tr><td class="num">${fmtFull(a.time)}</td><td>${esc(a.svc||"")}</td><td>${esc(a.doctor||"—")}</td><td>${a.type==="tai-kham"?"Tái khám":"Lịch hẹn"}</td><td>${({sap:"Sắp tới",done:"Đã đến",vang:"Không đến",huy:"Huỷ"})[a.status]||""}</td><td>${a.rating?a.rating+"/5":"—"}</td></tr>`).join("")||`<tr><td colspan="6" class="sub">Chưa có lịch hẹn</td></tr>`}</tbody></table></div></div>
+  </div>`;
+  $("#prof-close").onclick=()=>{profKey=null;box.hidden=true};
+  $("#prof-consent").onclick=()=>{const v=!p.consent;p.chats.forEach(x=>saveChat(x.id,{consent:v,consentAt:Date.now()}));logAccess((v?"Ghi nhận đồng ý":"Huỷ đồng ý")+" nhận tin ưu đãi: "+p.name)};
+  $("#prof-tag").onkeydown=e=>{if(e.key!=="Enter")return;e.preventDefault();const t=e.target.value.trim();if(!t)return;e.target.blur();saveChat(c.id,{tags:[...new Set([...(c.tags||[]),t])]})};
+  if(canNote)$("#prof-note-save").onclick=()=>{const v=$("#prof-note").value;$("#prof-note").blur();saveChat(c.id,{note:v});logAccess("Sửa ghi chú bác sĩ: "+p.name)};
+}
+$("#pt-new").onclick=()=>{const f=$("#pt-new-form");f.hidden=!f.hidden;if(!f.hidden)$("#pn-name").focus()};
+$("#pt-new-form").onsubmit=e=>{e.preventDefault();const id=genId(),now=Date.now();
+  saveChat(id,{channel:"phone",name:$("#pn-name").value.trim(),phone:$("#pn-phone").value.trim(),source:"Gọi điện",status:"done",unread:false,createdAt:now,updatedAt:now,staff:"",consent:$("#pn-consent").checked,consentAt:$("#pn-consent").checked?now:null,
+    messages:[{from:"sys",text:"Lễ tân tạo hồ sơ từ cuộc gọi điện"+($("#pn-note").value.trim()?": "+$("#pn-note").value.trim():""),at:now}]});
+  e.target.reset();e.target.hidden=true;logAccess("Tạo hồ sơ từ cuộc gọi")};
+
+/* --- appointments: doctor, conflicts, protocol follow-ups, survey, waitlist --- */
+function apptRow(a,showPreview){let h=apptRowV1(a,showPreview);
+  const extra=`${a.doctor?esc(a.doctor)+" · ":""}`+(a.proto&&a.protoStep!=null?`mốc ${a.protoStep+1}/${a.proto.length} · `:"")+(a.rating?`đánh giá ${a.rating}/5 · `:"");
+  return h.replace('<div class="sub">','<div class="sub">'+extra)}
+function openAppt(id,chatId){openApptV1(id,chatId);const a=S.appts.find(x=>x.id===id);
+  const svc=a?a.svc:"";$("#af-doc").innerHTML=`<option value="">Bác sĩ nào cũng được</option>`+doctors().map(d=>`<option>${esc(d.name)}</option>`).join("");$("#af-doc").value=a&&a.doctor||"";
+  $("#af-svc-list").innerHTML=services().map(s=>`<option value="${esc(s.name)}">`).join("");$("#af-err").textContent="";
+  if(!a)$("#af-remind").value=String(+S.settings.a_r1||1440)}
+$("#appt-form").onsubmit=e=>{e.preventDefault();
+  const id=editingAppt||genId(),old=S.appts.find(x=>x.id===id)||{},cid=$("#af-cust").value,chat=S.chats.find(x=>x.id===cid);
+  const time=new Date($("#af-time").value).getTime();if(!time)return;const svc=$("#af-svc").value.trim();
+  const doc=freeDoctor(svc,time,$("#af-doc").value,id);
+  if(doc===null){const clash=S.appts.find(a=>a.status==="sap"&&a.id!==id&&(!$("#af-doc").value||a.doctor===$("#af-doc").value)&&Math.abs(a.time-time)<(+S.settings.slotMin||30)*60000);
+    $("#af-err").textContent="Trùng lịch"+(clash?" với "+clash.name+" lúc "+fmtFull(clash.time)+(clash.doctor?" ("+clash.doctor+")":""):"")+". Chọn giờ hoặc bác sĩ khác.";return}
+  const remindMin=+$("#af-remind").value;const changed=time!==old.time||remindMin!==old.remindMin;
+  saveDoc("appts",id,{chatId:cid,name:$("#af-name").value.trim(),phone:chat?chat.phone||"":old.phone||"",channel:chat?chat.channel||"web":old.channel||"web",
+    type:$("#af-type").value,time,svc,doctor:doc,remindMin,note:$("#af-note").value.trim(),status:old.status||"sap",createdAt:old.createdAt||Date.now(),
+    remindedAt:changed?null:old.remindedAt||null,remind2At:changed?null:old.remind2At||null,remindVia:changed?"":old.remindVia||"",...(old.example?{example:true}:{})});
+  if(old.time&&old.time!==time)onSlotFreed(old.time,old.doctor,old.svc);
+  $("#af-err").textContent="";$("#appt-form-panel").hidden=true};
+function createFollow(a,time,extra){const nid=genId();
+  saveDoc("appts",nid,{chatId:a.chatId||"",name:a.name,phone:a.phone||"",channel:a.channel||"web",type:"tai-kham",time,svc:a.svc||"",doctor:a.doctor||"",
+    remindMin:+S.settings.a_r1||1440,status:"sap",remindedAt:null,remindVia:"",createdAt:Date.now(),...extra,...(a.example?{example:true}:{})});
+  saveDoc("appts",a.id,{followId:nid});return nid}
+function addFollow(id,days){const a=S.appts.find(x=>x.id===id);if(a)createFollow(a,a.time+days*DAY,{note:"Tái khám sau "+days+" ngày"})}
+function markDone(id){const a=S.appts.find(x=>x.id===id);if(!a)return;saveDoc("appts",id,{status:"done",doneAt:Date.now()});
+  if(!S.settings.a_follow||a.followId)return;
+  if(a.proto&&a.protoStep!=null){const n=a.protoStep+1;if(n<a.proto.length){createFollow(a,a.protoBase+a.proto[n]*DAY,{proto:a.proto,protoStep:n,protoBase:a.protoBase,note:"Tái khám theo phác đồ, mốc "+(n+1)+"/"+a.proto.length});logAuto("Tạo mốc tái khám "+(n+1)+"/"+a.proto.length+" cho "+a.name)}return}
+  const sv=services().find(s=>s.name.toLowerCase()===String(a.svc||"").toLowerCase());
+  if(sv&&sv.days.length){createFollow(a,a.time+sv.days[0]*DAY,{proto:sv.days,protoStep:0,protoBase:a.time,note:"Tái khám theo phác đồ, mốc 1/"+sv.days.length});
+    logAuto("Tạo lịch tái khám theo phác đồ cho "+a.name+": "+sv.days.join(", ")+" ngày ("+sv.name+")")}}
+function cancelAppt(id){const a=S.appts.find(x=>x.id===id);if(!a)return;saveDoc("appts",id,{status:"huy"});onSlotFreed(a.time,a.doctor,a.svc)}
+function onSlotFreed(time,doctor,svc){if(!S.settings.a_waitlist||time<Date.now()+60*60000)return;
+  const w=S.wait.filter(w=>w.status==="cho"&&(!w.svc||!svc||w.svc===svc)&&(!w.doctor||!doctor||w.doctor===doctor)).sort((a,b)=>a.createdAt-b.createdAt)[0];if(!w)return;
+  const now=Date.now();saveDoc("waitlist",w.id,{status:"moi",offer:{time,doctor:doctor||"",svc:svc||w.svc||"",at:now}});
+  if(w.chatId)pushNv(w.chatId,"Dạ "+w.name+" ơi, vừa có lịch trống "+fmtFull(time)+(doctor?" với "+doctor:"")+". Anh/chị có muốn lấy lịch này không ạ? Em giữ chỗ trong 2 tiếng nhé.","Danh sách chờ",{offerId:w.id});
+  logAuto("Có lịch trống "+fmtFull(time)+", mời "+w.name+" trong danh sách chờ"+(w.chatId?"":" (không có kênh chat, cần gọi điện)"))}
+function takeOffer(wid){const w=S.wait.find(x=>x.id===wid);if(!w||w.status!=="moi"||!w.offer)return;const o=w.offer;
+  const doc=freeDoctor(o.svc,o.time,o.doctor||"",null);
+  if(doc===null){saveDoc("waitlist",wid,{status:"cho",offer:null});if(w.chatId)pushNv(w.chatId,"Dạ em xin lỗi, lịch này vừa có người nhận mất rồi. Em vẫn giữ anh/chị trong danh sách chờ và báo ngay khi có lịch mới ạ.","Danh sách chờ");return}
+  const c=S.chats.find(x=>x.id===w.chatId)||{};const id=genId();
+  saveDoc("appts",id,{chatId:w.chatId||"",name:w.name,phone:w.phone||c.phone||"",channel:c.channel||"web",type:"hen",time:o.time,svc:o.svc,doctor:doc,remindMin:+S.settings.a_r1||1440,note:"Nhận lịch từ danh sách chờ",status:"sap",confirm:"ok",remindedAt:null,remindVia:"",source:"cho",createdAt:Date.now()});
+  saveDoc("waitlist",wid,{status:"xong",apptId:id});
+  if(w.chatId)pushMsgs(w.chatId,[{from:"khach",text:"Tôi nhận lịch "+fmtFull(o.time)},{from:"nv",text:"Dạ em đã đặt lịch "+fmtFull(o.time)+(doc?" với "+doc:"")+" cho anh/chị rồi ạ.",by:"Danh sách chờ"}]);logAuto(w.name+" nhận lịch trống "+fmtFull(o.time))}
+function declineOffer(wid){const w=S.wait.find(x=>x.id===wid);if(!w||!w.offer)return;const o=w.offer;
+  saveDoc("waitlist",wid,{status:"cho",offer:null,skipped:[...(w.skipped||[]),o.time]});
+  if(w.chatId)pushMsgs(w.chatId,[{from:"khach",text:"Không, cảm ơn"},{from:"nv",text:"Dạ vâng ạ, em vẫn giữ anh/chị trong danh sách chờ nhé.",by:"Danh sách chờ"}]);
+  passOffer(o,wid)}
+function passOffer(o,skipId){const now=Date.now();if(!S.settings.a_waitlist||o.time<now+60*60000)return;
+  const w=S.wait.filter(x=>x.status==="cho"&&x.id!==skipId&&!(x.skipped||[]).includes(o.time)&&(!x.svc||!o.svc||x.svc===o.svc)).sort((a,b)=>a.createdAt-b.createdAt)[0];if(!w)return;
+  saveDoc("waitlist",w.id,{status:"moi",offer:{...o,at:now}});
+  if(w.chatId)pushNv(w.chatId,"Dạ "+w.name+" ơi, vừa có lịch trống "+fmtFull(o.time)+(o.doctor?" với "+o.doctor:"")+". Anh/chị có muốn lấy lịch này không ạ? Em giữ chỗ trong 2 tiếng nhé.","Danh sách chờ",{offerId:w.id});
+  logAuto("Mời người kế tiếp trong danh sách chờ: "+w.name)}
+function renderWaitlist(){const order={moi:0,cho:1,xong:2,bo:3,het:3};const list=S.wait.slice().sort((a,b)=>(order[a.status]-order[b.status])||a.createdAt-b.createdAt);
+  const st={cho:'<span class="pill p-open">Đang chờ</span>',moi:'<span class="pill p-wait">Đã mời, chờ trả lời</span>',xong:'<span class="pill p-pub">Đã nhận lịch</span>',bo:'<span class="pill p-done">Đã bỏ</span>',het:'<span class="pill p-done">Hết hạn mời</span>'};
+  $("#wait-list").innerHTML=list.length?list.map((w,i)=>`<div class="row" style="flex-wrap:wrap"><div class="grow" style="min-width:200px"><b>${esc(w.name)}</b>${exTag(w)} ${st[w.status]||""}<div class="sub">${esc(w.svc||"Dịch vụ bất kỳ")}${w.doctor?" · "+esc(w.doctor):""}${w.note?" · "+esc(w.note):""}${w.offer?" · mời lịch "+fmtFull(w.offer.time):""} · vào danh sách ${fmt(w.createdAt)}</div></div><button class="btn sm" data-wdel="${esc(w.id)}">Xoá</button></div>`).join("")
+    :`<div class="empty">Chưa có ai trong danh sách chờ.</div>`;
+  $("#wl-cust").innerHTML=sorted().map(c=>`<option value="${esc(c.id)}">${esc(c.name)} (${esc(chName(c))})</option>`).join("");
+  $("#wl-svc-list").innerHTML=services().map(s=>`<option value="${esc(s.name)}">`).join("")}
+document.addEventListener("click",e=>{const b=e.target.closest("[data-wdel]");if(b)saveDoc("waitlist",b.dataset.wdel,null)});
+$("#wl-form").onsubmit=e=>{e.preventDefault();const c=S.chats.find(x=>x.id===$("#wl-cust").value);if(!c)return;
+  saveDoc("waitlist",genId(),{chatId:c.id,name:c.name,phone:c.phone||"",svc:$("#wl-svc").value.trim(),doctor:"",note:$("#wl-note").value.trim(),status:"cho",offer:null,createdAt:Date.now()});e.target.reset()};
+
+/* --- roles & access log --- */
+const ROLES={"quan-ly":"Quản lý","le-tan":"Lễ tân","bac-si":"Bác sĩ"};
+const ROLE_TABS={"quan-ly":null,"le-tan":["tong-quan","tu-van","lich-hen","phieu","khach-hang"],"bac-si":["tong-quan","lich-hen","khach-hang"]};
+let role=ls.get("role")||"quan-ly";if(!ROLES[role])role="quan-ly";let myUid=null,userApi=null,names={};
+function applyRole(){const allow=ROLE_TABS[role];document.querySelectorAll(".nav button").forEach(b=>b.hidden=!!allow&&!allow.includes(b.dataset.tab));
+  $("#role").value=role;if(allow&&!allow.includes(tab))showTab(allow[0])}
+$("#role").onchange=e=>{role=e.target.value;ls.set("role",role);applyRole();logAccess("Chuyển vai trò sang "+ROLES[role]);renderAll()};
+function logAccess(action){S.access=[{at:Date.now(),uid:myUid||"",role,action},...S.access].slice(0,300);renderSecurity();
+  if(db)db.doc("config/access").set({items:S.access}).catch(()=>{})}
+async function initUser(){try{userApi=window.claude&&await window.claude.use("user");if(userApi)myUid=await userApi.id()}catch(e){}}
+async function resolveNames(){if(!userApi)return;const ids=[...new Set(S.access.map(a=>a.uid).filter(Boolean))].filter(i=>!(i in names));if(!ids.length)return;
+  try{const ps=await userApi.profiles(ids);ids.forEach(i=>names[i]=(ps[i]&&ps[i].name)||"Ai đó");renderSecurity()}catch(e){}}
+function renderSecurity(){const items=S.access.slice(0,80);
+  $("#acc-log").innerHTML=items.length?items.map(a=>`<div class="row"><span class="sub num" style="min-width:90px">${fmt(a.at)}</span><span class="sub" style="min-width:150px">${esc(a.uid?(names[a.uid]||"…"):"Bạn")} · ${esc(ROLES[a.role]||a.role)}</span><div class="grow">${esc(a.action)}</div></div>`).join(""):`<div class="empty">Chưa có lượt truy cập nào được ghi.</div>`;
+  const ps=patients();$("#consent-stat").textContent=ps.filter(p=>p.consent).length+" / "+ps.length+" bệnh nhân đã đồng ý nhận tin ưu đãi";resolveNames()}
+
+/* --- promotions: compliance check --- */
+const RISKY=["cam kết","khỏi hẳn","khỏi hoàn toàn","100%","tốt nhất","số 1","số một","thần kỳ","vĩnh viễn","không đau","không tái phát","hiệu quả tuyệt đối","duy nhất"];
+$("#cf-msg").addEventListener("input",()=>{const n=norm($("#cf-msg").value);const hit=RISKY.filter(w=>n.includes(norm(w)));
+  $("#cf-warn").textContent=hit.length?"Nên bỏ các cụm từ dễ vi phạm quy định quảng cáo y tế: "+hit.join(", "):""});
+function fillAudience(){const sel=$("#cf-aud"),cur=sel.value;const tags=patientTags();const k=tags.join("|");if(sel.dataset.k===k)return;sel.dataset.k=k;
+  sel.querySelectorAll("option[data-tag]").forEach(o=>o.remove());tags.forEach(t=>{const o=document.createElement("option");o.value="tag:"+t;o.textContent="Đã làm: "+t;o.dataset.tag="1";sel.appendChild(o)});if(cur)sel.value=cur}
+
+/* --- automation runner (v5) --- */
+function sendRemind2(a){const t="Dạ em nhắc lại, anh/chị có lịch "+(a.svc||"khám")+" lúc "+fmtFull(a.time)+(a.doctor?" với "+a.doctor:"")+" ạ. Hẹn gặp anh/chị!";
+  const ok=a.chatId&&pushNv(a.chatId,t,"Nhắc lịch",a.confirm!=="ok"?{apptId:a.id,actions:["ok","doi"]}:{});saveDoc("appts",a.id,{remind2At:Date.now()});logAuto("Nhắc lần 2 cho "+a.name+(ok?"":" (cần gọi điện)"))}
+function runAuto(){if(window.SERVER_MODE||running||!S.ready)return;running=true;
+  try{const s=S.settings,now=Date.now();
+    if(s.a_remind){S.appts.filter(isDue).forEach(a=>sendRemind(a.id,true));
+      if(+s.a_r2>0)S.appts.filter(a=>a.status==="sap"&&!a.remind2At&&now<a.time&&now>=a.time-(+s.a_r2)*60000&&(!a.remindedAt||now-a.remindedAt>60*60000)).forEach(sendRemind2)}
+    if(s.a_care)S.appts.filter(a=>a.status==="done"&&a.doneAt&&!a.careSentAt&&now-a.doneAt>=(+s.a_careH||24)*3600000).forEach(a=>{
+      let t=fillTpl(s.a_careMsg,a);if(s.a_review&&!s.a_survey)t+=" Nếu tiện, anh/chị chia sẻ cảm nhận trên Google Maps giúp bên em tại: "+s.a_review;
+      if(a.chatId){pushNv(a.chatId,t,"Chăm sóc sau hẹn");if(s.a_survey)pushNv(a.chatId,"Anh/chị chấm giúp em mức độ hài lòng với lần khám vừa rồi nhé (1 là chưa hài lòng, 5 là rất hài lòng).","Khảo sát",{apptId:a.id,actions:["rate"]})}
+      saveDoc("appts",a.id,{careSentAt:now});logAuto("Hỏi thăm sau hẹn"+(s.a_survey?" và gửi khảo sát":"")+": "+a.name)});
+    const seen=new Set();const once=c=>{const k=pkey(c);if(seen.has(k))return false;seen.add(k);return true};
+    if(s.a_winback)S.chats.filter(c=>winbackDue(c)&&promoOK(c)&&c.channel!=="phone").filter(once).forEach(c=>{pushNv(c.id,fillTpl(s.a_winbackMsg,{name:c.name}),"Gọi lại khách cũ");saveChat(c.id,{winbackAt:now});logAuto("Nhắn gọi lại khách cũ: "+c.name)});
+    if(s.a_bday)S.chats.filter(c=>bdayToday(c)&&promoOK(c)&&c.channel!=="phone").forEach(c=>{pushNv(c.id,fillTpl(s.a_bdayMsg,{name:c.name}),"Chúc mừng sinh nhật");saveChat(c.id,{bdayYear:new Date().getFullYear()});logAuto("Chúc sinh nhật "+c.name)});
+    S.camps.filter(c=>!c.sentAt&&c.when&&c.when<=now).forEach(c=>sendCampNow(c.id,true));
+    if(s.a_expiry)S.camps.filter(c=>c.sentAt&&c.expires&&!c.expiryAt&&now<c.expires&&now>=c.expires-(+s.a_expiryDays||3)*DAY).forEach(c=>{
+      const list=audience(c.aud);list.forEach(ch=>pushNv(ch.id,"Dạ "+ch.name+" ơi, ưu đãi \""+c.name+"\" sẽ hết hạn vào "+fmtFull(c.expires)+". Anh/chị nhắn em để giữ ưu đãi nhé!","Nhắc ưu đãi"));
+      saveDoc("camps",c.id,{expiryAt:now});logAuto("Nhắc ưu đãi sắp hết hạn \""+c.name+"\" tới "+list.length+" khách")});
+    S.wait.filter(w=>w.status==="moi"&&w.offer&&now-w.offer.at>2*3600000).forEach(w=>{saveDoc("waitlist",w.id,{status:"het"});logAuto("Lời mời lịch trống cho "+w.name+" hết hạn");passOffer(w.offer,w.id)});
+  }catch(e){console.error(e)}finally{running=false}}
+
+/* --- report v5: funnel, channels, sources, staff, scripts --- */
+const renderReportBase=renderReportV1;
+function convRows(groups){return groups.map(([label,cs])=>{const keys=new Set(cs.map(pkey));const ap=S.appts.filter(a=>{const c=S.chats.find(x=>x.id===a.chatId);return c&&keys.has(pkey(c))});
+  const booked=new Set(ap.map(a=>pkey(S.chats.find(x=>x.id===a.chatId)))).size,came=new Set(ap.filter(a=>a.status==="done").map(a=>pkey(S.chats.find(x=>x.id===a.chatId)))).size;
+  return {label,chats:keys.size,booked,came,rate:keys.size?Math.round(came*100/keys.size):0}})}
+const pct=(a,b)=>b?Math.round(a*100/b)+"%":"—";
+function tbl(head,rows){return `<div class="tbl-wrap"><table><thead><tr>${head.map(h=>`<th>${h}</th>`).join("")}</tr></thead><tbody>${rows.length?rows.join(""):`<tr><td colspan="${head.length}" class="sub">Chưa có dữ liệu</td></tr>`}</tbody></table></div>`}
+function renderReport(){renderReportBase();
+  const sod=new Date();sod.setHours(0,0,0,0);const end=sod.getTime()+DAY,start=end-repRange*DAY;
+  const cs=S.chats.filter(c=>(c.createdAt||0)>=start&&(c.createdAt||0)<end);
+  const all=convRows([["Tất cả",cs]])[0];
+  const keys=new Set(cs.map(pkey));const ret=[...keys].filter(k=>apptsOfKey(k).filter(a=>a.status==="done").length>=2).length;
+  const steps=[["Người nhắn tin",all.chats],["Đặt lịch",all.booked],["Đến khám",all.came],["Quay lại tái khám",ret]];const mx=Math.max(1,all.chats);
+  $("#rep-funnel").innerHTML=steps.map((s,i)=>`<div style="display:grid;grid-template-columns:140px 1fr 90px;gap:10px;align-items:center;margin-bottom:8px"><span>${s[0]}</span><div style="background:var(--surface-2);border-radius:6px;height:22px;overflow:hidden"><div style="height:100%;width:${Math.max(2,s[1]*100/mx)}%;background:var(--accent);border-radius:6px"></div></div><span class="num"><b>${s[1]}</b>${i?` <span class="sub">${pct(s[1],steps[i-1][1])}</span>`:""}</span></div>`).join("");
+  const row=r=>`<tr><td>${esc(r.label)}</td><td class="num">${r.chats}</td><td class="num">${r.booked}</td><td class="num">${r.came}</td><td class="num">${r.rate}%</td></tr>`;
+  const byCh=Object.keys(CH).map(k=>[CH[k][2],cs.filter(c=>(c.channel||"web")===k)]).filter(g=>g[1].length);
+  const srcs=[...new Set(cs.map(c=>c.source||"Không rõ"))];const bySrc=srcs.map(s=>[s,cs.filter(c=>(c.source||"Không rõ")===s)]);
+  $("#rep-ch").innerHTML=tbl(["Kênh","Người nhắn","Đặt lịch","Đến khám","Chuyển đổi"],convRows(byCh).map(row));
+  $("#rep-src").innerHTML=tbl(["Nguồn / chiến dịch","Người nhắn","Đặt lịch","Đến khám","Chuyển đổi"],convRows(bySrc).map(row));
+  const st=staffList().map(n=>{const mine=cs.filter(c=>c.staff===n);const rs=mine.map(firstResp).filter(x=>x!=null);const r=convRows([[n,mine]])[0];
+    return `<tr><td>${esc(n)}</td><td class="num">${mine.length}</td><td class="num">${fmtMin(rs.length?Math.round(rs.reduce((a,b)=>a+b,0)/rs.length):null)}</td><td class="num">${r.booked}</td><td class="num">${r.rate}%</td></tr>`});
+  $("#rep-staff").innerHTML=tbl(["Nhân viên","Cuộc chat","Phản hồi đầu trung bình","Đặt lịch","Chuyển đổi"],st);
+  const scs=activeScripts().map(sc=>{const used=cs.filter(c=>(c.messages||[]).some(m=>m.scriptId===sc.id));if(!used.length)return null;const r=convRows([[sc.name,used]])[0];
+    return `<tr><td>${esc(sc.name)}</td><td class="num">${used.length}</td><td class="num">${r.booked}</td><td class="num">${pct(r.booked,used.length)}</td></tr>`}).filter(Boolean);
+  $("#rep-script").innerHTML=tbl(["Kịch bản","Số cuộc chat dùng","Sau đó đặt lịch","Tỉ lệ"],scs);
+  const rated=S.appts.filter(a=>a.rating&&a.ratedAt>=start&&a.ratedAt<end);
+  $("#rep-extra").textContent="Đánh giá trung bình: "+(rated.length?(rated.reduce((s,a)=>s+a.rating,0)/rated.length).toFixed(1)+"/5 ("+rated.length+" lượt)":"chưa có")+" · Tỉ lệ quay lại tái khám: "+pct(ret,all.came)}
+
+/* ===== v6: không sót tin, bám đuổi khách, phễu, đánh giá Google ===== */
+AUTO_BY.push("Bám đuổi khách","Đánh giá Google");
+const lastKh=c=>(c.messages||[]).filter(m=>m.from==="khach").slice(-1)[0];
+const lastAny=c=>(c.messages||[]).filter(m=>m.from!=="sys").slice(-1)[0];
+const repliedAfter=(c,t)=>(c.messages||[]).some(m=>m.from==="nv"&&m.at>t);
+const humanAfter=(c,t)=>(c.messages||[]).some(m=>m.from==="nv"&&!isAutoMsg(m)&&m.at>t);
+const sla1=()=>+S.settings.sla1||3,sla2=()=>+S.settings.sla2||10;
+const overdue=c=>c.status==="wait"&&waitMin(c)>=sla2();
+const followOpen=c=>!!c.followAt&&!c.followDone;
+const followDue=c=>followOpen(c)&&c.followAt<=Date.now();
+const LOST=["Chê giá cao","Ở xa","Đã khám nơi khác","Chỉ hỏi thông tin","Không liên lạc được","Khác"];
+const STAGES=[["moi","Mới nhắn","Xin số điện thoại, mời đặt lịch"],["sdt","Đã có SĐT","Gọi tư vấn, chốt lịch"],["hen","Đã hẹn","Nhắc và xác nhận lịch"],["den","Đã đến khám","Hỏi thăm, hẹn tái khám"],["lai","Quay lại","Chăm sóc định kỳ"],["mat","Không chuyển đổi","Ghi lý do để cải thiện"]];
+const STG=Object.fromEntries(STAGES.map(s=>[s[0],s]));
+function stageOf(ap,phone,lost){const live=ap.some(a=>a.status==="sap"),d=ap.filter(a=>a.status==="done").length;
+  if(lost&&!live&&!d)return"mat";if(d>=2)return"lai";if(d)return"den";if(live||ap.some(a=>a.status==="vang"))return"hen";return normPhone(phone)?"sdt":"moi"}
+const stage=c=>stageOf(apptsOfKey(pkey(c)),c.phone,c.lost);
+const stagePill=c=>{const k=stage(c);return `<span class="pill ${k==="mat"?"p-done":k==="den"||k==="lai"?"p-pub":"p-open"}">${STG[k][1]}</span>`};
+const safeUrl=u=>/^https:\/\//i.test(String(u||"").trim())?String(u).trim():"";
+let actx=null;
+function beep(){if(!S.settings.sound)return;try{actx=actx||new (window.AudioContext||window.webkitAudioContext)();const o=actx.createOscillator(),g=actx.createGain();o.frequency.value=880;g.gain.value=.06;o.connect(g);g.connect(actx.destination);o.start();o.stop(actx.currentTime+.2)}catch(e){}}
+
+function filtOK(c){if(filt==="all")return true;if(filt==="cho")return c.status==="wait";if(filt==="tre")return overdue(c);if(filt==="theo")return followOpen(c);return (c.channel||"web")===filt}
+
+/* --- thread: stage, follow-up, lost reason, suggestion, close guard --- */
+let warnClose=null;
+function renderThread(){renderThreadV5();const c=S.chats.find(x=>x.id===sel);const sg=$("#suggest");
+  if(!c){sg.hidden=true;return}
+  const fu=followOpen(c);const row=document.createElement("div");row.className="sub";row.style.cssText="width:100%;display:flex;gap:8px;flex-wrap:wrap;align-items:center";
+  row.innerHTML=`${stagePill(c)}<label style="display:flex;gap:4px;align-items:center">Hẹn theo dõi <select id="fu-sel" class="btn sm"><option value="">${fu?"Lúc "+esc(fmt(c.followAt)):"Chọn…"}</option><option value="60">Sau 1 giờ</option><option value="180">Sau 3 giờ</option><option value="am">9 giờ sáng mai</option><option value="3d">Sau 3 ngày</option>${fu?'<option value="x">Đã xong / bỏ hẹn</option>':""}</select></label>
+    <input id="fu-note" class="btn sm" style="width:170px;text-align:left" placeholder="Việc cần làm" aria-label="Việc cần làm" value="${esc(c.followNote||"")}">
+    ${c.lost?`<span>Không chuyển đổi: ${esc(c.lostReason||"")}</span><button class="btn sm" id="lost-btn">Khôi phục</button>`:`<select id="lost-sel" class="btn sm" aria-label="Đánh dấu không chuyển đổi"><option value="">Không chuyển đổi vì…</option>${LOST.map(r=>`<option>${esc(r)}</option>`).join("")}</select>`}`;
+  $("#thead").appendChild(row);
+  $("#fu-sel").onchange=e=>{const v=e.target.value;if(!v)return;if(v==="x"){saveChat(c.id,{followAt:null,followDone:true});return}
+    const note=$("#fu-note").value.trim()||c.followNote||"Theo dõi lại khách";let t=Date.now();
+    if(v==="am"){const d=new Date();d.setDate(d.getDate()+1);d.setHours(9,0,0,0);t=d.getTime()}else if(v==="3d")t+=3*DAY;else t+=(+v)*60000;
+    saveChat(c.id,{followAt:t,followNote:note,followDone:false});logAuto("Hẹn theo dõi "+c.name+" lúc "+fmtFull(t)+": "+note)};
+  $("#fu-note").onchange=e=>saveChat(c.id,{followNote:e.target.value.trim()});
+  if(c.lost)$("#lost-btn").onclick=()=>saveChat(c.id,{lost:false,lostReason:""});
+  else $("#lost-sel").onchange=e=>{if(e.target.value){saveChat(c.id,{lost:true,lostReason:e.target.value,followAt:null});logAuto(c.name+": không chuyển đổi ("+e.target.value+")")}};
+  const td=$("#toggle-done"),la=lastAny(c);
+  if(td&&c.status!=="done"&&la&&la.from==="khach"){
+    if(warnClose===c.id){td.textContent="Khách chưa được trả lời. Bấm lần nữa để đóng";td.style.color="var(--bad)"}
+    td.onclick=()=>{if(warnClose===c.id){warnClose=null;saveChat(c.id,{status:"done",unread:false})}else{warnClose=c.id;renderThread()}}}
+  const lk=lastKh(c),show=!!lk&&!humanAfter(c,lk.at);let txt="";
+  if(show){const sc=matchScript(lk.text);if(sc&&!sc.fallback){const r=(sc.replies||[]).filter(Boolean)[0]||"";txt=fillVars(r,c)+(sc.cta&&S.settings.a_book?" "+CTA_TEXT:"")+(sc.askPhone&&!c.phone?" "+PHONE_TEXT:"")}}
+  sg.hidden=!txt;if(txt&&sg.dataset.k!==c.id+lk.at){sg.dataset.k=c.id+lk.at;$("#sg-text").textContent=txt}}
+$("#sg-use").onclick=()=>{const r=$("#reply");r.value=$("#sg-text").textContent;r.focus()};
+
+/* --- survey: good → Google Maps, not good → manager --- */
+function rateAppt(id,n){const a=S.appts.find(x=>x.id===id);if(!a||a.rating)return;const s=S.settings,good=n>=(+s.rv_min||4),now=Date.now();
+  const patch={rating:n,ratedAt:now};const msgs=[{from:"khach",text:"Tôi chấm "+n+"/5"}];
+  if(good){msgs.push({from:"nv",text:"Dạ em cảm ơn anh/chị nhiều ạ! Cả phòng khám rất vui khi mình hài lòng.",by:"Khảo sát"});
+    if(safeUrl(s.a_review)){msgs.push({from:"nv",text:"Nếu tiện, anh/chị dành 1 phút chia sẻ cảm nhận trên Google Maps giúp bên em nhé. Đánh giá của mình giúp nhiều người bệnh khác yên tâm hơn khi chọn nơi khám ạ.",by:"Đánh giá Google",apptId:id,actions:["gmap"]});patch.gmapSentAt=now}}
+  else{msgs.push({from:"nv",text:"Dạ em thành thật xin lỗi vì lần khám chưa làm anh/chị hài lòng. Anh/chị cho em biết điều gì chưa tốt được không ạ? Em chuyển ngay cho quản lý phòng khám để xử lý và gọi lại cho mình.",by:"Khảo sát"});
+    patch.issue={status:"mo",at:now,feedback:"",note:""}}
+  saveDoc("appts",id,patch);if(a.chatId)pushMsgs(a.chatId,msgs);
+  if(!good&&a.chatId){saveChat(a.chatId,{alert:"Đánh giá thấp",status:"wait",unread:true,fbWait:id});beep()}
+  logAuto(a.name+" chấm "+n+"/5"+(good?(patch.gmapSentAt?", đã mời đánh giá Google Maps":""):", đã chuyển quản lý xử lý"))}
+function captureFeedback(chatId,text){const c=S.chats.find(x=>x.id===chatId);if(!c||!c.fbWait)return false;const a=S.appts.find(x=>x.id===c.fbWait);
+  saveChat(chatId,{fbWait:null});if(!a)return false;saveDoc("appts",a.id,{issue:{...(a.issue||{status:"mo",at:Date.now()}),feedback:text}});
+  pushNv(chatId,"Dạ em đã ghi lại góp ý của anh/chị và chuyển quản lý rồi ạ. Quản lý sẽ liên hệ lại mình sớm nhất, chậm nhất trong 24 giờ. Em cảm ơn anh/chị đã thẳng thắn chia sẻ.","Khảo sát");
+  logAuto("Góp ý của "+a.name+": "+text.slice(0,80));return true}
+function resolveIssue(id){const a=S.appts.find(x=>x.id===id);if(!a||!a.issue)return;const el=document.getElementById("iss-note-"+id);const note=el?el.value.trim():"";
+  if(!note){if(el){el.style.borderColor="var(--bad)";el.placeholder="Ghi cách đã xử lý trước khi đóng";el.focus()}return}
+  const s=S.settings,link=safeUrl(s.a_review),invite=s.rv_mode!=="chi-hai-long"&&link&&a.chatId;
+  saveDoc("appts",id,{issue:{...a.issue,status:"xong",note,doneAt:Date.now(),by:ROLES[role]},...(invite?{gmapSentAt:Date.now()}:{})});
+  if(invite)pushNv(a.chatId,"Dạ em cảm ơn anh/chị đã cho phòng khám cơ hội lắng nghe và khắc phục. Nếu muốn, anh/chị có thể chia sẻ trải nghiệm của mình trên Google Maps tại đây ạ.","Đánh giá Google",{apptId:id,actions:["gmap"]});
+  const c=a.chatId&&S.chats.find(x=>x.id===a.chatId);if(c&&c.alert==="Đánh giá thấp")saveChat(c.id,{alert:""});
+  logAuto("Đã xử lý phản hồi của "+a.name+": "+note)}
+document.addEventListener("click",e=>{const t=e.target.closest("[data-wgmap],[data-iss],[data-fudone],[data-gotab]");if(!t)return;const d=t.dataset;
+  if(d.wgmap){const a=S.appts.find(x=>x.id===d.wgmap);if(a&&!a.gmapClickAt){saveDoc("appts",a.id,{gmapClickAt:Date.now()});logAuto(a.name+" đã mở trang đánh giá Google Maps")}}
+  else if(d.iss)resolveIssue(d.iss);
+  else if(d.fudone){saveChat(d.fudone,{followAt:null,followDone:true})}
+  else if(d.gotab)showTab(d.gotab)});
+
+/* --- automation v6 --- */
+let running6=false;
+function runAuto6(){if(window.SERVER_MODE||running6||!S.ready)return;running6=true;
+  try{const s=S.settings,now=Date.now(),open=isOpenAt(now);
+    // 1. không sót tin: giao người, tin giữ chân, báo quản lý
+    S.chats.filter(c=>c.status==="wait"&&c.channel!=="phone").forEach(c=>{const lk=lastKh(c);if(!lk||humanAfter(c,lk.at))return;const w=(now-lk.at)/60000;
+      if(open&&s.a_assign&&!c.staff){const st=pickStaff();if(st){saveChat(c.id,{staff:st});logAuto("Giao khách "+c.name+" cho "+st)}}
+      if(open&&s.a_hold&&w>=sla1()&&w<=120&&c.holdFor!==lk.at&&!repliedAfter(c,lk.at)){pushNv(c.id,fillVars(s.holdMsg,c),"Trợ lý tự động");saveChat(c.id,{holdFor:lk.at});logAuto("Gửi tin giữ chân cho "+c.name+" (chờ "+Math.round(w)+" phút)")}
+      if(open&&w>=sla2()&&c.escFor!==lk.at){saveChat(c.id,{escFor:lk.at,alert:c.alert||"Quá hạn trả lời",unread:true});logAuto("Báo quản lý: "+c.name+" chờ "+Math.round(w)+" phút chưa có người trả lời"+(c.staff?" (đang giao "+c.staff+")":""));beep()}});
+    // 2. bám đuổi khách đã hỏi nhưng chưa đặt lịch
+    if(s.a_nudge&&open)S.chats.forEach(c=>{if(c.channel==="phone"||c.lost||c.handoff)return;const st=stage(c);if(st!=="moi"&&st!=="sdt")return;const lk=lastKh(c),la=lastAny(c);if(!lk||!la)return;
+      if(!c.nudge1At){if(la.from==="nv"&&now-la.at>=(+s.nudge1H||2)*3600000&&now-lk.at<23*3600000){let t=fillVars(s.nudgeMsg,c);
+          try{const sl=freeSlots(0,"","",null).slice(0,3);const sl2=sl.length?sl:freeSlots(1,"","",null).slice(0,3);if(sl2.length)t+=" Bên em còn trống "+(sl.length?"hôm nay":"ngày mai")+" lúc "+sl2.map(x=>new Date(x.t).toLocaleTimeString("vi-VN",{hour:"2-digit",minute:"2-digit"})).join(", ")+" ạ."}catch(e){}
+          pushNv(c.id,t+(s.a_book?" "+CTA_TEXT:""),"Bám đuổi khách");saveChat(c.id,{nudge1At:now});logAuto("Nhắn mời đặt lịch lần 1: "+c.name)}}
+      else if(!c.nudge2At&&lk.at<c.nudge1At&&now-c.nudge1At>=(+s.nudge2H||24)*3600000){saveChat(c.id,{nudge2At:now,followAt:now,followDone:false,followAuto:true,followNote:c.phone?"Khách đã hỏi nhưng chưa đặt lịch, gọi tư vấn":"Khách đã hỏi nhưng chưa đặt lịch, chưa có SĐT"});logAuto("Tạo việc gọi lại khách chưa đặt lịch: "+c.name)}});
+    S.chats.filter(c=>followOpen(c)&&c.followAuto&&!["moi","sdt"].includes(stage(c))).forEach(c=>{saveChat(c.id,{followAt:null,followDone:true,followAuto:false});logAuto("Tự đóng việc gọi lại "+c.name+" vì khách đã đặt lịch")});
+    // 3. khách lỡ hẹn
+    if(s.a_noshow)S.appts.filter(a=>a.status==="vang"&&!a.noshowAt&&now-a.time<3*DAY).forEach(a=>{const c=a.chatId&&S.chats.find(x=>x.id===a.chatId);
+      if(c&&c.channel!=="phone")pushNv(c.id,fillTpl(s.noshowMsg,a)+(s.a_book?" "+CTA_TEXT:""),"Bám đuổi khách");
+      saveDoc("appts",a.id,{noshowAt:now});if(c&&!followOpen(c))saveChat(c.id,{followAt:now+(c.channel==="phone"?0:DAY),followDone:false,followNote:"Khách lỡ hẹn "+fmtFull(a.time)+", gọi dời lịch"});logAuto("Khách lỡ hẹn: "+a.name+(c&&c.channel!=="phone"?", đã nhắn mời dời lịch":", cần gọi"))});
+    // 4. phản hồi chưa hài lòng quá 24 giờ
+    S.appts.filter(a=>a.issue&&a.issue.status==="mo"&&!a.issue.escAt&&now-a.issue.at>DAY).forEach(a=>{saveDoc("appts",a.id,{issue:{...a.issue,escAt:now}});logAuto("Phản hồi chưa hài lòng của "+a.name+" đã quá 24 giờ chưa xử lý");beep()});
+  }catch(e){console.error(e)}finally{running6=false}}
+setInterval(runAuto6,30000);
+(function k(){if(S.ready)runAuto6();else setTimeout(k,1000)})();
+
+/* --- render v6: todo, pipeline, satisfaction, tiles --- */
+let lastKhAt=0;const baseTitle=document.title;
+function satStats(start,end){const rated=S.appts.filter(a=>a.rating&&a.ratedAt>=start&&a.ratedAt<end),dist=[1,2,3,4,5].map(n=>rated.filter(a=>a.rating===n).length);
+  const sent=S.appts.filter(a=>a.gmapSentAt>=start&&a.gmapSentAt<end),clicked=sent.filter(a=>a.gmapClickAt).length;
+  const iss=S.appts.filter(a=>a.issue&&a.issue.at>=start&&a.issue.at<end),done=iss.filter(a=>a.issue.status==="xong");
+  const cs=S.chats.filter(c=>(c.createdAt||0)>=start&&(c.createdAt||0)<end),fr=cs.map(firstResp).filter(x=>x!=null);
+  return {rated,dist,avg:rated.length?rated.reduce((s,a)=>s+a.rating,0)/rated.length:null,sent:sent.length,clicked,iss:iss.length,issDone:done.length,
+    issH:done.length?Math.round(done.reduce((s,a)=>s+(a.issue.doneAt-a.issue.at),0)/done.length/3600000):null,fast:fr.length?Math.round(fr.filter(m=>m<=sla1()).length*100/fr.length):null,frN:fr.length}}
+function satHtml(st){const mx=Math.max(1,...st.dist);
+  return `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px"><div>${[5,4,3,2,1].map(n=>`<div style="display:grid;grid-template-columns:34px 1fr 30px;gap:8px;align-items:center;margin-bottom:6px"><span>${n} ★</span><div style="background:var(--surface-2);border-radius:6px;height:16px;overflow:hidden"><div style="height:100%;width:${st.dist[n-1]*100/mx}%;background:${n>=(+S.settings.rv_min||4)?"var(--accent)":"var(--bad)"}"></div></div><span class="num">${st.dist[n-1]}</span></div>`).join("")}
+    <div class="sub">Điểm trung bình: <b>${st.avg==null?"chưa có":st.avg.toFixed(1)+"/5"}</b> (${st.rated.length} lượt)</div></div>
+    <div class="sub" style="line-height:1.9">Mời đánh giá Google Maps: <b>${st.sent}</b> · đã bấm mở: <b>${st.clicked}</b> (${pct(st.clicked,st.sent)})<br>Phản hồi chưa hài lòng: <b>${st.iss}</b> · đã xử lý: <b>${st.issDone}</b>${st.issH==null?"":" · trung bình "+st.issH+" giờ"}<br>Khách được nhân viên trả lời trong ${sla1()} phút: <b>${st.fast==null?"—":st.fast+"%"}</b>${st.frN?" ("+st.frN+" cuộc chat)":""}${safeUrl(S.settings.a_review)?"":`<br><span class="late">Chưa có link Google Maps. Thêm ở Tự động hoá, mục 5.</span>`}</div></div>`}
+function todoItems(){const now=Date.now(),out=[];
+  S.chats.filter(c=>c.alert==="Khẩn cấp"&&c.status==="wait").forEach(c=>out.push([0,"Khẩn cấp",c.name,lastText(c),`<button class="btn sm pri" data-open="${esc(c.id)}">Gọi / trả lời ngay</button>`]));
+  S.chats.filter(c=>overdue(c)&&c.alert!=="Khẩn cấp").forEach(c=>out.push([1,"Quá hạn trả lời",c.name,"Chờ "+fmtMin(waitMin(c))+(c.staff?" · "+c.staff:""),`<button class="btn sm pri" data-open="${esc(c.id)}">Trả lời</button>`]));
+  S.appts.filter(a=>a.issue&&a.issue.status==="mo").forEach(a=>out.push([2,"Chưa hài lòng",a.name,a.rating+"/5"+(a.issue.feedback?" · "+a.issue.feedback:""),`<button class="btn sm" data-gotab="phieu">Xử lý</button>`]));
+  S.chats.filter(followDue).forEach(c=>out.push([3,"Hẹn theo dõi",c.name,c.followNote||"",`<button class="btn sm" data-open="${esc(c.id)}">Mở</button><button class="btn sm" data-fudone="${esc(c.id)}">Xong</button>`]));
+  S.appts.filter(a=>a.status==="sap"&&a.time<now-60*60000).forEach(a=>out.push([4,"Quá giờ hẹn",a.name,fmtFull(a.time)+" · chưa cập nhật đến hay không",`<button class="btn sm" data-adone="${esc(a.id)}">Đã đến</button><button class="btn sm" data-avang="${esc(a.id)}">Không đến</button>`]));
+  return out.sort((a,b)=>a[0]-b[0])}
+const todoRow=t=>`<div class="row"><span class="late" style="min-width:110px">${esc(t[1])}</span><div class="grow"><b>${esc(t[2])}</b><div class="sub ell">${esc(t[3])}</div></div><div style="display:flex;gap:6px;flex-wrap:wrap">${t[4]}</div></div>`;
+function renderV6(){try{
+  const now=Date.now(),todo=todoItems();
+  $("#ov-todo").innerHTML=todo.length?todo.slice(0,30).map(todoRow).join(""):`<div class="empty">Không còn việc nào tồn đọng. Mọi khách đều đã được xử lý.</div>`;
+  $("#todo-n").textContent=todo.length?"("+todo.length+")":"";$("#b-todo").textContent=todo.length||"";
+  const late=S.chats.filter(overdue).length;$("#t-late").textContent=late;
+  const m30=now-30*DAY,cs=S.chats.filter(c=>(c.createdAt||0)>=m30),r=convRows([["",cs]])[0];$("#t-conv").textContent=r.chats?r.rate+"%":"—";
+  const st30=satStats(m30,now+DAY);$("#t-sat").textContent=st30.avg==null?"—":st30.avg.toFixed(1)+"★";
+  const cnt=f=>S.chats.filter(f).length;
+  [["cho",c=>c.status==="wait","Chưa trả lời"],["tre",overdue,"Quá hạn"],["theo",followOpen,"Cần theo dõi"]].forEach(([k,f,l])=>{const b=document.querySelector(`#filters [data-f="${k}"]`);const n=cnt(f);b.textContent=l+(n?" ("+n+")":"")});
+  // pipeline (gộp theo bệnh nhân)
+  const ps=patients().map(p=>({p,k:stageOf(p.appts,p.phone,p.chats.some(c=>c.lost))}));
+  const nxt=(k,p)=>k==="mat"?(p.chats.find(c=>c.lost)||{}).lostReason||"":k==="hen"&&p.appts.some(a=>a.status==="vang"&&!p.appts.some(b=>b.status==="sap"))?"Lỡ hẹn: gọi dời lịch":STG[k][2];
+  $("#pipe").innerHTML=STAGES.map(([k,l],i)=>{const its=ps.filter(x=>x.k===k);const prev=i>0&&i<5?ps.filter(x=>STAGES.slice(i-1).some(s=>s[0]===x.k)&&x.k!=="mat").length:0;
+    return `<div class="pcol"><div style="display:flex;justify-content:space-between;gap:6px"><b>${l}</b><span class="num">${its.length}</span></div><div class="sub">${esc(STG[k][2])}</div>${its.slice(0,12).map(({p})=>`<button class="pcard" data-open="${esc(p.primary.id)}"><b>${esc(p.name)}</b>${exTag(p.primary)}<div>${p.channels.map(ch=>chTag({channel:ch})).join("")}${p.phone?` <span class="sub">${esc(p.phone)}</span>`:""}</div><div class="sub">${esc(nxt(k,p))}</div></button>`).join("")}${its.length>12?`<div class="sub" style="margin-top:6px">và ${its.length-12} người nữa</div>`:""}</div>`}).join("");
+  const fus=S.chats.filter(followOpen).sort((a,b)=>a.followAt-b.followAt);
+  $("#fu-list").innerHTML=fus.length?fus.map(c=>`<div class="row"><span class="${c.followAt<=now?"late":"sub"}" style="min-width:90px">${esc(fmt(c.followAt))}</span><div class="grow">${chTag(c)}<b>${esc(c.name)}</b>${c.phone?` <span class="sub">${esc(c.phone)}</span>`:""}<div class="sub">${esc(c.followNote||"")}</div></div><button class="btn sm" data-open="${esc(c.id)}">Mở</button><button class="btn sm" data-fudone="${esc(c.id)}">Xong</button></div>`).join(""):`<div class="empty">Chưa có việc theo dõi nào. Trong cuộc chat, chọn "Hẹn theo dõi" để nhắc mình gọi lại.</div>`;
+  const iss=S.appts.filter(a=>a.issue).sort((a,b)=>(a.issue.status==="mo"?0:1)-(b.issue.status==="mo"?0:1)||b.issue.at-a.issue.at).slice(0,20);
+  const issBox=$("#iss-list"),ae=document.activeElement;if(!(issBox.contains(ae)&&ae.tagName==="INPUT"&&ae.value))issBox.innerHTML=iss.length?iss.map(a=>`<div class="row" style="flex-wrap:wrap"><div class="grow" style="min-width:180px"><b>${esc(a.name)}</b> <span class="late">${a.rating}/5</span> <span class="sub">${esc(a.svc||"")}${a.doctor?" · "+esc(a.doctor):""} · ${esc(fmt(a.issue.at))}</span>
+      <div class="sub">${a.issue.feedback?"Khách góp ý: "+esc(a.issue.feedback):"Khách chưa ghi góp ý"}</div>${a.issue.status==="xong"?`<div class="sub">✓ Đã xử lý: ${esc(a.issue.note)}${a.issue.by?" ("+esc(a.issue.by)+")":""}</div>`:""}</div>
+      ${a.issue.status==="mo"?`<div style="display:flex;gap:6px;flex-wrap:wrap;width:100%"><input id="iss-note-${esc(a.id)}" class="btn sm" style="flex:1;min-width:160px;text-align:left" placeholder="Đã gọi khách, xử lý thế nào…" aria-label="Cách xử lý"><button class="btn sm pri" data-iss="${esc(a.id)}">Đã xử lý xong</button>${a.chatId?`<button class="btn sm" data-open="${esc(a.chatId)}">Mở chat</button>`:""}</div>`:""}</div>`).join(""):`<div class="empty">Chưa có phản hồi chưa hài lòng nào.</div>`;
+  $("#sat-box").innerHTML=satHtml(st30);
+  if(typeof repRange!=="undefined"){const sod=new Date();sod.setHours(0,0,0,0);const end=sod.getTime()+DAY;$("#rep-sat").innerHTML=satHtml(satStats(end-repRange*DAY,end))}
+  const sod=new Date();sod.setHours(0,0,0,0);const tod=satStats(sod.getTime(),sod.getTime()+DAY);
+  $("#st-sla").textContent="Hôm nay: "+(tod.fast==null?"chưa có cuộc chat":tod.fast+"% khách được trả lời trong "+sla1()+" phút")+" · đang quá hạn: "+late;
+  $("#st-nudge").textContent=S.chats.filter(c=>c.nudge1At).length+" khách đã được nhắn mời đặt lịch · "+S.appts.filter(a=>a.noshowAt).length+" khách lỡ hẹn đã được nhắn lại";
+  // chuông + tiêu đề tab
+  const nk=Math.max(0,...S.chats.map(c=>(lastKh(c)||{}).at||0));if(lastKhAt&&nk>lastKhAt&&!$("#admin-view").hidden)beep();lastKhAt=nk;
+  const w=S.chats.filter(c=>c.status==="wait").length;document.title=(w?"("+w+") ":"")+baseTitle;
+}catch(e){console.error(e)}}
+
+setInterval(renderAll,60000);
+applyRole();initUser();
+fillSettings();renderAll();renderLog();connect();
+})();
+</script>
+</body>
+</html>

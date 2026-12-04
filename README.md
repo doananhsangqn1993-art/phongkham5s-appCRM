@@ -1,0 +1,114 @@
+# Phòng khám 5S · CRM
+
+App quản lý tư vấn và chăm sóc người bệnh cho Phòng khám 5S:
+
+- **Hộp thư chung**: khung chat trên website, Facebook Messenger, Zalo OA đổ về một chỗ.
+- **Trợ lý trả lời tự động** theo kịch bản (thận trọng, không chẩn đoán, không kê đơn, luôn mời khám trực tiếp; tin có dấu hiệu nguy hiểm được báo ngay).
+- **Không sót tin**: tự giao nhân viên, tin giữ chân sau 3 phút, báo quản lý khi khách chờ quá 10 phút, danh sách "Việc cần làm".
+- **Đặt lịch**: người bệnh tự đặt trong khung chat hoặc trang Đặt lịch của website, không trùng giờ; nhắc lịch 1 ngày và 2 giờ trước, có nút xác nhận; danh sách chờ.
+- **Tăng khách đến khám**: phễu khách, tự nhắn mời đặt lịch khách đã hỏi mà chưa đặt, nhắn lại khách lỡ hẹn.
+- **Sau khám**: hỏi thăm, khảo sát 1 đến 5 sao; khách hài lòng được mời đánh giá Google Maps, khách chưa hài lòng chuyển quản lý xử lý.
+- Tái khám theo phác đồ, khuyến mãi có đồng ý nhận tin (Nghị định 13/2023), phân quyền quản lý / lễ tân / bác sĩ, báo cáo.
+
+Chạy miễn phí trên **Cloudflare Workers** (gói Free: 100.000 lượt gọi mỗi ngày, cơ sở dữ liệu D1 5 GB), các việc tự động chạy 24/7 mỗi 2 phút.
+
+---
+
+## Bật app lần đầu (khoảng 15 phút)
+
+### Bước 1. Tạo tài khoản Cloudflare
+Vào **https://dash.cloudflare.com/sign-up**, đăng ký bằng email (miễn phí, không cần thẻ). Xác nhận email.
+
+### Bước 2. Nối repo GitHub này với Cloudflare
+1. Trong Cloudflare, ở cột trái chọn **Compute (Workers)** > **Workers & Pages**, bấm **Create**.
+2. Chọn **Import a repository** (hoặc **Continue with GitHub**). Đăng nhập GitHub, cho phép Cloudflare truy cập repo **phongkham5s-appCRM**.
+3. Chọn repo **phongkham5s-appCRM**. Để nguyên mọi ô (Build command để trống, Deploy command là `npx wrangler deploy`). Bấm **Create and deploy** (hoặc **Deploy**).
+4. Chờ 1 đến 2 phút. Lần đầu Cloudflare tự tạo cơ sở dữ liệu D1 tên `phongkham5s-crm`.
+
+Từ nay, mỗi lần mã trong repo được cập nhật, Cloudflare tự triển khai bản mới.
+
+### Bước 3. Đặt mật khẩu
+1. Mở Worker **phongkham5s-crm** vừa tạo, vào **Settings** > **Variables and Secrets**, bấm **Add**.
+2. Thêm từng dòng, chọn loại **Secret**:
+
+| Tên | Giá trị |
+| --- | --- |
+| `ADMIN_PASSWORD` | Mật khẩu quản lý (dài, khó đoán) |
+| `STAFF_PASSWORD` | Mật khẩu lễ tân (không bắt buộc) |
+| `DOCTOR_PASSWORD` | Mật khẩu bác sĩ (không bắt buộc) |
+| `SESSION_SECRET` | Một chuỗi ngẫu nhiên dài bất kỳ, ví dụ gõ bừa 40 ký tự |
+
+3. Bấm **Deploy** (hoặc **Save and deploy**).
+
+### Bước 4. Mở app
+Địa chỉ app hiện ở trang Worker, dạng **https://phongkham5s-crm.<tên-tài-khoản>.workers.dev**. Mở địa chỉ đó, nhập mật khẩu quản lý. Bấm **Thử khung chat** ở thanh trên để chat thử như người bệnh.
+
+Muốn dùng tên miền riêng (ví dụ `crm.tietnieu5s.com`): Worker > **Settings** > **Domains & Routes** > **Add** > **Custom domain** (tên miền phải đang dùng DNS của Cloudflare).
+
+### Bước 5. Gắn vào website
+Trong repo website `phongkham5s-website`, mở `_nguon/thong-tin.json` và điền:
+
+- `crm_url`: địa chỉ app ở bước 4, ví dụ `https://phongkham5s-crm.abc.workers.dev`. Mọi trang sẽ có nút **Hỏi kín bác sĩ**.
+- `google_calendar_url`: địa chỉ app cộng `/api/site`, ví dụ `https://phongkham5s-crm.abc.workers.dev/api/site`. Lịch đặt ở trang Đặt lịch và câu hỏi ở trang Hỏi đáp sẽ vào thẳng app, giờ đã có người đặt tự gạch trên web.
+
+Rồi chạy `python3 _nguon/build.py` và đưa lên GitHub. (Hoặc nhắn Claude trong project: "gắn app vào website, địa chỉ là ...".)
+
+> Nếu đang dùng Google Calendar cho trang Đặt lịch: sau khi đổi `google_calendar_url`, lịch mới vào app thay vì Google Calendar. Lịch cũ trong Google Calendar vẫn còn, nên nhập lại các lịch sắp tới vào app (Lịch hẹn > Thêm lịch hẹn) để không bị trùng giờ.
+
+### Bước 6. Link đánh giá Google Maps
+1. Vào **https://business.google.com**, chọn hồ sơ Phòng khám 5S.
+2. Bấm **Nhận thêm bài đánh giá** (Ask for reviews), bấm **Sao chép đường liên kết**.
+3. Trong app, vào **Tự động hoá** > mục **5. Chăm sóc sau hẹn**, dán vào ô **Link đánh giá Google Maps**, bấm **Lưu cài đặt tự động**.
+
+---
+
+## Nối Facebook Messenger (không bắt buộc)
+
+Cần một Fanpage và quyền quản trị Fanpage.
+
+1. Vào **https://developers.facebook.com** > **My Apps** > **Create App** > chọn loại **Business**. Thêm sản phẩm **Messenger**.
+2. Trong **Messenger** > **API settings**, nối Fanpage và bấm **Generate token** để lấy **Page access token**.
+3. Trong Cloudflare (Variables and Secrets) thêm các Secret:
+   - `FB_PAGE_TOKEN`: Page access token vừa lấy
+   - `FB_VERIFY_TOKEN`: một chuỗi bạn tự đặt, ví dụ `pk5s-xac-minh-2026`
+   - `FB_APP_SECRET`: lấy ở **App settings** > **Basic** > **App secret**
+4. Ở mục **Webhooks** của Messenger: Callback URL là `https://<địa-chỉ-app>/webhook/fb`, Verify token là chuỗi `FB_VERIFY_TOKEN`. Bấm **Verify and save**, rồi đăng ký (Subscribe) Fanpage với các mục `messages`.
+5. Chuyển app sang chế độ **Live**. Trang chính sách quyền riêng tư dùng `https://tietnieu5s.com/chinh-sach-bao-mat.html`.
+
+Lưu ý: để trả lời mọi người nhắn Fanpage (không chỉ quản trị viên), Facebook yêu cầu duyệt quyền `pages_messaging` (App Review) và có thể yêu cầu xác minh doanh nghiệp. Facebook chỉ cho Fanpage nhắn tự do trong 24 giờ kể từ tin cuối của khách; tin nhắc lịch gửi sau 24 giờ có thể bị chặn, khi đó app ghi chú vào cuộc chat để lễ tân gọi điện.
+
+## Nối Zalo OA (không bắt buộc)
+
+Cần Zalo Official Account (OA) của phòng khám. Zalo cá nhân không nối được.
+
+1. Vào **https://developers.zalo.me**, tạo ứng dụng, liên kết với OA. Bật **Official Account API**.
+2. Xác thực tên miền: Zalo đưa một tệp `zalo_verifier....html` có mã trong thẻ `meta`. Thêm Secret `ZALO_SITE_VERIFY` là mã đó, rồi bấm xác thực với địa chỉ app.
+3. Dùng công cụ **API Explorer** của Zalo để lấy **OA refresh token**.
+4. Thêm các Secret trong Cloudflare: `ZALO_APP_ID`, `ZALO_APP_SECRET` (khoá bí mật của ứng dụng), `ZALO_REFRESH_TOKEN`, `ZALO_OA_SECRET` (OA Secret Key ở mục Webhook, dùng kiểm tra chữ ký).
+5. Mục **Webhook**: URL là `https://<địa-chỉ-app>/webhook/zalo`, bật các sự kiện người dùng gửi tin (`user_send_text`, ảnh, tệp).
+
+App tự đổi access token mỗi ngày. Zalo có thể tính phí tin nhắn chủ động tuỳ gói OA.
+
+---
+
+## Dữ liệu và bảo mật
+
+- Dữ liệu (tin nhắn, lịch hẹn) nằm trong D1 thuộc tài khoản Cloudflare của phòng khám. Không ai khác truy cập được nếu không có mật khẩu.
+- Tin nhắc lịch không ghi tên bệnh hay dịch vụ.
+- Dữ liệu sức khoẻ là dữ liệu cá nhân nhạy cảm theo Nghị định 13/2023/NĐ-CP. Máy chủ Cloudflare đặt ở nhiều nước, nên phòng khám cần lập hồ sơ đánh giá tác động chuyển dữ liệu ra nước ngoài, và giữ câu đồng ý trong khung chat và trang Đặt lịch.
+- Đổi mật khẩu: sửa Secret trong Cloudflare. Mọi người phải đăng nhập lại khi đổi `SESSION_SECRET` hoặc `ADMIN_PASSWORD`.
+
+## Cấu trúc mã
+
+| Tệp | Nội dung |
+| --- | --- |
+| `src/worker.js` | Máy chủ: đường dẫn, đăng nhập, đồng bộ, khung chat, webhook, lịch chạy tự động |
+| `src/engine.js` | Trợ lý trả lời, đặt lịch, khảo sát, việc tự động |
+| `src/store.js` | Lưu trữ D1, gộp dữ liệu khi nhiều nơi cùng ghi |
+| `src/channels.js` | Facebook Messenger, Zalo OA |
+| `src/defaults.js`, `src/scripts.json` | Cài đặt và kịch bản mặc định khi chạy lần đầu |
+| `public/index.html` | Trang quản trị |
+| `public/widget.js` | Khung chat gắn vào website |
+| `test/e2e.mjs` | Chạy thử toàn bộ trên máy |
+
+Chạy trên máy: `npm install`, tạo tệp `.dev.vars` có `ADMIN_PASSWORD=...` và `ALLOW_TEST_TIME=1`, rồi `npx wrangler dev --test-scheduled`. Chạy thử: `node test/e2e.mjs`.

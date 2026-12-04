@@ -1,0 +1,22 @@
+# Cấu hình Cloudflare Worker. Xem README.md để biết cách bật app.
+name = "phongkham5s-crm"
+main = "src/worker.js"
+compatibility_date = "2026-11-01"
+# Giữ các biến cài trong trang Cloudflare khi triển khai lại
+keep_vars = true
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+
+# Cơ sở dữ liệu D1. Lần triển khai đầu tiên Cloudflare tự tạo database và điền id.
+[[d1_databases]]
+binding = "DB"
+database_name = "phongkham5s-crm"
+
+# Việc tự động: mỗi 2 phút, và 02:00 UTC = 9 giờ sáng giờ Việt Nam
+[triggers]
+crons = ["*/2 * * * *", "0 2 * * *"]
+
+[observability]
+enabled = true

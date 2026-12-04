@@ -1,0 +1,438 @@
+[
+ {
+  "id": "01-khan-cap",
+  "order": 1,
+  "name": "Khẩn cấp",
+  "urgent": true,
+  "alert": "Khẩn cấp",
+  "cta": false,
+  "askPhone": false,
+  "keys": [
+   "khó thở",
+   "thở không được",
+   "đau ngực",
+   "tức ngực",
+   "ngất",
+   "xỉu",
+   "co giật",
+   "chảy máu không cầm",
+   "máu chảy nhiều",
+   "sưng mặt",
+   "sưng lan",
+   "sưng cổ",
+   "khó nuốt",
+   "sốt cao",
+   "sốt trên 39",
+   "lơ mơ",
+   "yếu nửa người",
+   "méo miệng",
+   "nói ngọng",
+   "tai nạn",
+   "chấn thương đầu",
+   "ngộ độc",
+   "uống nhầm thuốc",
+   "dị ứng nặng",
+   "mề đay khắp người",
+   "tự tử",
+   "không muốn sống",
+   "muốn chết",
+   "bí tiểu",
+   "không tiểu được",
+   "đau tinh hoàn dữ dội",
+   "tinh hoàn sưng to đột ngột",
+   "tiểu ra máu cục",
+   "sốt rét run"
+  ],
+  "replies": [
+   "Dạ anh/chị ơi, những dấu hiệu này cần được xử trí ngay, không nên chờ đặt lịch. Anh/chị vui lòng đến phòng cấp cứu gần nhất hoặc gọi 115 ngay ạ. Em đã báo nhân viên phòng khám để gọi lại cho anh/chị."
+  ],
+  "enabled": true
+ },
+ {
+  "id": "02-trieu-chung",
+  "order": 2,
+  "name": "Hỏi về triệu chứng, bệnh",
+  "cta": true,
+  "askPhone": true,
+  "keys": [
+   "đau",
+   "nhức",
+   "sưng",
+   "chảy máu",
+   "ê buốt",
+   "buốt",
+   "ho",
+   "sốt",
+   "ngứa",
+   "nổi mẩn",
+   "mụn",
+   "viêm",
+   "bị gì",
+   "có sao không",
+   "có nguy hiểm",
+   "bệnh gì",
+   "triệu chứng",
+   "có phải bị",
+   "có bị",
+   "lo quá",
+   "chữa được không",
+   "tiểu buốt",
+   "tiểu rắt",
+   "tiểu đêm",
+   "tiểu khó",
+   "tiểu ra máu",
+   "són tiểu",
+   "rỉ dịch",
+   "tiết dịch",
+   "đau hông lưng",
+   "yếu sinh lý",
+   "xuất tinh sớm",
+   "rối loạn cương",
+   "sùi",
+   "mụn rộp",
+   "tinh hoàn"
+  ],
+  "replies": [
+   "Dạ em hiểu, bị vậy chắc anh/chị khó chịu lắm ạ. Qua tin nhắn em không thể biết chính xác nguyên nhân, vì cùng một biểu hiện mà mỗi người mỗi khác. Anh/chị nên để bác sĩ khám trực tiếp thì mới biết đúng và xử lý đúng ạ. Nếu thấy đau tăng nhanh, sưng lan hay sốt cao thì anh/chị đi cấp cứu ngay nhé.",
+   "Dạ em nghe anh/chị kể rồi ạ. Chuyện này em không dám đoán qua tin nhắn, vì đoán sai thì anh/chị lại lo thêm hoặc chủ quan. Tốt nhất anh/chị ghé để bác sĩ xem trực tiếp, khám xong bác sĩ giải thích rõ cho mình ạ. Nếu triệu chứng nặng lên đột ngột thì anh/chị đi cấp cứu luôn nhé."
+  ],
+  "enabled": true
+ },
+ {
+  "id": "03-thuoc",
+  "order": 3,
+  "name": "Hỏi về thuốc",
+  "cta": true,
+  "askPhone": false,
+  "keys": [
+   "thuốc",
+   "uống gì",
+   "bôi gì",
+   "kháng sinh",
+   "giảm đau",
+   "liều",
+   "kê đơn",
+   "mua thuốc",
+   "uống được không",
+   "dùng được không",
+   "thuốc gì"
+  ],
+  "replies": [
+   "Dạ chuyện dùng thuốc em không dám tư vấn qua tin nhắn ạ, vì thuốc phải hợp với tình trạng của từng người, dùng sai có khi hại hơn lợi. Anh/chị ghé để bác sĩ khám rồi kê đơn cho đúng nhé. Nếu đang dùng thuốc mà thấy khó chịu bất thường thì anh/chị ngưng thuốc và đi khám ngay ạ."
+  ],
+  "enabled": true
+ },
+ {
+  "id": "03b-rieng-tu",
+  "order": 3,
+  "name": "Ngại, lo lộ thông tin",
+  "cta": true,
+  "askPhone": false,
+  "keys": [
+   "kín",
+   "bí mật",
+   "ngại",
+   "xấu hổ",
+   "riêng tư",
+   "có ai biết",
+   "lộ thông tin",
+   "giữ kín",
+   "nhân viên nữ",
+   "bác sĩ nữ"
+  ],
+  "replies": [
+   "Dạ anh/chị yên tâm ạ. Bên em khám riêng, một bác sĩ một người bệnh, thông tin chỉ bác sĩ và anh/chị biết. Tin nhắn nhắc lịch cũng không ghi tên bệnh. Khám niệu nữ thì luôn có nhân viên nữ đi cùng ạ."
+  ],
+  "enabled": true
+ },
+ {
+  "id": "04-ket-qua",
+  "order": 4,
+  "name": "Nhờ đọc kết quả xét nghiệm",
+  "cta": true,
+  "askPhone": false,
+  "keys": [
+   "kết quả",
+   "xét nghiệm",
+   "chỉ số",
+   "phim",
+   "x-quang",
+   "x quang",
+   "siêu âm",
+   "đọc giúp",
+   "xem giúp",
+   "bình thường không"
+  ],
+  "replies": [
+   "Dạ kết quả xét nghiệm cần bác sĩ xem cùng với tình trạng thực tế của anh/chị thì mới giải thích đúng được ạ. Có chỉ số nhìn qua thì lệch nhưng không đáng lo, có cái nhìn bình thường mà vẫn cần theo dõi. Anh/chị mang kết quả đến, bác sĩ sẽ xem và nói rõ cho mình nhé."
+  ],
+  "enabled": true
+ },
+ {
+  "id": "05-thai-tre",
+  "order": 5,
+  "name": "Bà bầu, cho con bú, trẻ nhỏ",
+  "cta": true,
+  "askPhone": true,
+  "keys": [
+   "có thai",
+   "mang thai",
+   "bầu",
+   "cho con bú",
+   "trẻ em",
+   "em bé",
+   "bé nhà",
+   "con em",
+   "tháng tuổi"
+  ],
+  "replies": [
+   "Dạ với bà bầu, mẹ đang cho con bú hay các bé nhỏ thì bác sĩ cần khám kỹ hơn và lưu ý riêng về thuốc ạ. Mình đừng tự dùng thuốc nhé. Anh/chị báo trước khi đến để bên em sắp xếp bác sĩ phù hợp ạ."
+  ],
+  "enabled": true
+ },
+ {
+  "id": "06-gia",
+  "order": 6,
+  "name": "Hỏi giá, chi phí",
+  "cta": true,
+  "askPhone": false,
+  "keys": [
+   "giá",
+   "bao nhiêu tiền",
+   "bao nhiêu",
+   "chi phí",
+   "bảng giá",
+   "phí khám",
+   "đắt",
+   "rẻ",
+   "tốn"
+  ],
+  "replies": [
+   "Dạ phí khám ban đầu bên em là {gia_kham} ạ. Chi phí điều trị thì tuỳ tình trạng của từng người, bác sĩ khám xong sẽ báo rõ từng khoản trước, anh/chị đồng ý thì mới làm ạ.",
+   "Dạ khám ban đầu là {gia_kham} anh/chị nhé. Còn điều trị bao nhiêu thì em chưa nói chắc được, phải khám mới biết cần làm gì. Bác sĩ luôn báo giá trước, mình không bị phát sinh bất ngờ đâu ạ."
+  ],
+  "enabled": true
+ },
+ {
+  "id": "07-dia-chi",
+  "order": 7,
+  "name": "Hỏi địa chỉ",
+  "cta": true,
+  "askPhone": false,
+  "keys": [
+   "địa chỉ",
+   "ở đâu",
+   "chỗ nào",
+   "đường nào",
+   "chỉ đường",
+   "gửi xe",
+   "đậu xe",
+   "cơ sở"
+  ],
+  "replies": [
+   "Dạ phòng khám bên em ở {dia_chi} ạ. Anh/chị đến thì báo tên ở quầy lễ tân là được nhé."
+  ],
+  "enabled": true
+ },
+ {
+  "id": "08-gio",
+  "order": 8,
+  "name": "Hỏi giờ làm việc",
+  "cta": true,
+  "askPhone": false,
+  "keys": [
+   "mấy giờ",
+   "giờ làm",
+   "mở cửa",
+   "đóng cửa",
+   "chủ nhật",
+   "thứ bảy",
+   "ngày lễ",
+   "làm việc",
+   "còn mở"
+  ],
+  "replies": [
+   "Dạ bên em làm việc từ {mo} đến {dong} ạ. Anh/chị đặt lịch trước thì đến nơi không phải chờ lâu nhé."
+  ],
+  "enabled": true
+ },
+ {
+  "id": "09-dat-lich",
+  "order": 9,
+  "name": "Muốn đặt lịch khám",
+  "cta": true,
+  "askPhone": false,
+  "keys": [
+   "đặt lịch",
+   "đặt hẹn",
+   "hẹn khám",
+   "book",
+   "đăng ký khám",
+   "lấy số",
+   "muốn khám",
+   "khám được không",
+   "qua khám",
+   "ghé khám"
+  ],
+  "replies": [
+   "Dạ được ạ. Anh/chị bấm nút \"Đặt lịch hẹn\" ngay dưới khung chat để chọn giờ còn trống nhé. Hoặc anh/chị nhắn em ngày giờ mong muốn, em giữ chỗ giúp ạ."
+  ],
+  "enabled": true
+ },
+ {
+  "id": "10-doi-lich",
+  "order": 10,
+  "name": "Đổi hoặc huỷ lịch",
+  "cta": false,
+  "askPhone": false,
+  "keys": [
+   "đổi lịch",
+   "dời lịch",
+   "huỷ lịch",
+   "hủy lịch",
+   "huỷ hẹn",
+   "hủy hẹn",
+   "không đến được",
+   "bận rồi",
+   "để hôm khác"
+  ],
+  "replies": [
+   "Dạ không sao ạ. Anh/chị bấm \"Dời lịch\" trong tin nhắc lịch, hoặc nhắn em giờ mới, em đổi giúp ngay nhé."
+  ],
+  "enabled": true
+ },
+ {
+  "id": "11-tai-kham",
+  "order": 11,
+  "name": "Hỏi lịch tái khám",
+  "cta": true,
+  "askPhone": true,
+  "keys": [
+   "tái khám",
+   "khám lại",
+   "hẹn lại",
+   "quay lại khám"
+  ],
+  "replies": [
+   "Dạ lịch tái khám thường do bác sĩ hẹn tuỳ từng trường hợp ạ. Anh/chị cho em xin họ tên và số điện thoại để em kiểm tra lịch cho mình nhé."
+  ],
+  "enabled": true
+ },
+ {
+  "id": "12-bao-hiem",
+  "order": 12,
+  "name": "Hỏi bảo hiểm",
+  "cta": false,
+  "askPhone": false,
+  "keys": [
+   "bảo hiểm",
+   "bhyt",
+   "thẻ bảo hiểm",
+   "bảo lãnh"
+  ],
+  "replies": [
+   "Dạ về bảo hiểm thì {bao_hiem}. Anh/chị nhớ mang theo thẻ bảo hiểm và căn cước khi đến khám nhé."
+  ],
+  "enabled": true
+ },
+ {
+  "id": "13-bac-si",
+  "order": 13,
+  "name": "Hỏi về bác sĩ",
+  "cta": true,
+  "askPhone": false,
+  "keys": [
+   "bác sĩ",
+   "ai khám",
+   "bác sĩ nào",
+   "chuyên khoa",
+   "kinh nghiệm",
+   "bs"
+  ],
+  "replies": [
+   "Dạ {bac_si}. Anh/chị muốn khám với bác sĩ nào thì nhắn em, em xếp lịch cho mình ạ."
+  ],
+  "enabled": true
+ },
+ {
+  "id": "14-phan-nan",
+  "order": 14,
+  "name": "Phàn nàn, không hài lòng",
+  "alert": "Phàn nàn",
+  "cta": false,
+  "askPhone": true,
+  "keys": [
+   "phàn nàn",
+   "không hài lòng",
+   "tệ",
+   "chờ lâu quá",
+   "thái độ",
+   "khiếu nại",
+   "bực",
+   "thất vọng",
+   "lừa"
+  ],
+  "replies": [
+   "Dạ em thành thật xin lỗi anh/chị về chuyện này ạ. Em đã chuyển ngay cho quản lý phòng khám để xem lại và gọi cho anh/chị sớm nhất."
+  ],
+  "enabled": true
+ },
+ {
+  "id": "15-chao",
+  "order": 15,
+  "name": "Chào hỏi",
+  "low": true,
+  "cta": false,
+  "askPhone": false,
+  "keys": [
+   "chào",
+   "alo",
+   "hello",
+   "hi",
+   "có ai không",
+   "cho hỏi",
+   "tư vấn",
+   "ơi"
+  ],
+  "replies": [
+   "Dạ em chào anh/chị ạ. Anh/chị cần em hỗ trợ gì ạ?",
+   "Dạ em chào anh/chị, em nghe đây ạ. Anh/chị đang muốn hỏi về vấn đề gì ạ?"
+  ],
+  "enabled": true
+ },
+ {
+  "id": "16-cam-on",
+  "order": 16,
+  "name": "Cảm ơn, kết thúc",
+  "low": true,
+  "cta": false,
+  "askPhone": false,
+  "keys": [
+   "cảm ơn",
+   "cám ơn",
+   "thanks",
+   "ok",
+   "oke",
+   "vâng",
+   "được rồi"
+  ],
+  "replies": [
+   "Dạ không có gì ạ. Anh/chị cần thêm gì cứ nhắn em nhé.",
+   "Dạ vâng ạ. Chúc anh/chị một ngày nhẹ nhàng, có gì cứ nhắn em nhé."
+  ],
+  "enabled": true
+ },
+ {
+  "id": "99-khac",
+  "order": 99,
+  "name": "Câu hỏi khác (không khớp kịch bản)",
+  "fallback": true,
+  "cta": false,
+  "askPhone": true,
+  "keys": [],
+  "replies": [
+   "Dạ em đã ghi nhận câu hỏi của anh/chị. Nhân viên phòng khám sẽ trả lời mình sớm nhất ạ."
+  ],
+  "enabled": true
+ }
+]
