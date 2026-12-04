@@ -280,6 +280,114 @@ pre.code{font-family:var(--mono);font-size:12px;background:var(--surface-2);bord
   .back{display:inline-block}
   .two,.site-cards{grid-template-columns:1fr}
 }
+
+/* ===== Màu phân biệt tác vụ (v7) ===== */
+:root{
+  --blue:#1f5fbf;--blue-soft:#e3edfc;--teal:#0d7a6b;--teal-soft:#dcf1ec;--green:#1d7a3a;--green-soft:#dff3e5;
+  --amber:#a65800;--amber-soft:#fdecd3;--red:#c0271c;--red-soft:#fde3e0;--purple:#6b3fb8;--purple-soft:#ece5fa;
+  --pink:#b0306e;--pink-soft:#fbe3ef;--gold:#8a6400;--gold-soft:#fbf0c9;--slate:#4d5d6b;--slate-soft:#e7ecf0;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --blue:#8bb6ff;--blue-soft:#1b2a45;--teal:#5fd0bc;--teal-soft:#123630;--green:#6fd68c;--green-soft:#163322;
+  --amber:#f3b05a;--amber-soft:#3b2a12;--red:#ff8f85;--red-soft:#43201d;--purple:#c2a6ff;--purple-soft:#2c2245;
+  --pink:#ff9cc8;--pink-soft:#41203a;--gold:#f1cf63;--gold-soft:#3a3113;--slate:#aebdca;--slate-soft:#26313a}}
+:root[data-theme="dark"]{
+  --blue:#8bb6ff;--blue-soft:#1b2a45;--teal:#5fd0bc;--teal-soft:#123630;--green:#6fd68c;--green-soft:#163322;
+  --amber:#f3b05a;--amber-soft:#3b2a12;--red:#ff8f85;--red-soft:#43201d;--purple:#c2a6ff;--purple-soft:#2c2245;
+  --pink:#ff9cc8;--pink-soft:#41203a;--gold:#f1cf63;--gold-soft:#3a3113;--slate:#aebdca;--slate-soft:#26313a}
+body{font-size:15px}
+@media (min-width:861px){.admin{grid-template-columns:232px 1fr}}
+/* menu: mỗi mục một màu và biểu tượng */
+.nav{gap:4px}
+.nav button{--c:var(--accent);--cs:var(--accent-soft);padding:10px 12px;min-height:42px;color:var(--fg);border-left:4px solid transparent;justify-content:flex-start}
+.nav button::before{content:var(--ic);display:inline-grid;place-items:center;width:28px;height:28px;border-radius:8px;background:var(--cs);font-size:15px;flex:none}
+.nav button .badge{margin-left:auto}
+.nav button:hover{background:var(--surface-2)}
+.nav button[aria-current="page"]{background:var(--cs);border-left-color:var(--c);font-weight:700}
+.nav button[aria-current="page"]::before{background:var(--surface)}
+.nav [data-tab=tong-quan]{--c:var(--teal);--cs:var(--teal-soft);--ic:"🏠"}
+.nav [data-tab=tu-van]{--c:var(--blue);--cs:var(--blue-soft);--ic:"💬"}
+.nav [data-tab=lich-hen]{--c:var(--purple);--cs:var(--purple-soft);--ic:"📅"}
+.nav [data-tab=phieu]{--c:var(--green);--cs:var(--green-soft);--ic:"⭐"}
+.nav [data-tab=khuyen-mai]{--c:var(--pink);--cs:var(--pink-soft);--ic:"🎁"}
+.nav [data-tab=khach-hang]{--c:var(--gold);--cs:var(--gold-soft);--ic:"👥"}
+.nav [data-tab=kich-ban]{--c:var(--teal);--cs:var(--teal-soft);--ic:"📝"}
+.nav [data-tab=tu-dong]{--c:var(--amber);--cs:var(--amber-soft);--ic:"⚡"}
+.nav [data-tab=bao-cao]{--c:var(--blue);--cs:var(--blue-soft);--ic:"📊"}
+.nav [data-tab=cai-dat]{--c:var(--slate);--cs:var(--slate-soft);--ic:"⚙️"}
+.nav [data-tab=bao-mat]{--c:var(--slate);--cs:var(--slate-soft);--ic:"🔒"}
+.nav [data-tab=tu-van] .badge{background:var(--red);color:#fff}
+.nav [data-tab=lich-hen] .badge{background:var(--purple);color:#fff}
+.nav [data-tab=phieu] .badge{background:var(--amber);color:#fff}
+/* tiêu đề mỗi mục có vạch màu cùng màu menu */
+section[data-pane]>.sec-head h2,section[data-pane] h2:first-child{padding-left:12px;border-left:5px solid var(--pc,var(--accent))}
+[data-pane=tong-quan],[data-pane=kich-ban]{--pc:var(--teal)}[data-pane=tu-van],[data-pane=bao-cao]{--pc:var(--blue)}
+[data-pane=lich-hen]{--pc:var(--purple)}[data-pane=phieu]{--pc:var(--green)}[data-pane=khuyen-mai]{--pc:var(--pink)}
+[data-pane=khach-hang]{--pc:var(--gold)}[data-pane=tu-dong]{--pc:var(--amber)}[data-pane=cai-dat],[data-pane=bao-mat]{--pc:var(--slate)}
+/* ô số liệu: màu theo ý nghĩa */
+.tile{border-left:5px solid var(--tc,var(--line));background:linear-gradient(90deg,var(--ts,transparent),var(--surface) 70%)}
+.tile .n{color:var(--tc,var(--fg))}
+.tile:has(#t-wait){--tc:var(--amber);--ts:var(--amber-soft)}.tile:has(#t-late){--tc:var(--red);--ts:var(--red-soft)}
+.tile:has(#t-today){--tc:var(--blue);--ts:var(--blue-soft)}.tile:has(#t-leads){--tc:var(--teal);--ts:var(--teal-soft)}
+.tile:has(#t-appt){--tc:var(--purple);--ts:var(--purple-soft)}.tile:has(#t-due){--tc:var(--pink);--ts:var(--pink-soft)}
+.tile:has(#t-conv),.tile:has(#t-sat){--tc:var(--green);--ts:var(--green-soft)}.tile:has(#t-pages){--tc:var(--slate);--ts:var(--slate-soft)}
+#rep-tiles .tile:nth-child(6n+1){--tc:var(--blue);--ts:var(--blue-soft)}#rep-tiles .tile:nth-child(6n+2){--tc:var(--teal);--ts:var(--teal-soft)}
+#rep-tiles .tile:nth-child(6n+3){--tc:var(--purple);--ts:var(--purple-soft)}#rep-tiles .tile:nth-child(6n+4){--tc:var(--green);--ts:var(--green-soft)}
+#rep-tiles .tile:nth-child(6n+5){--tc:var(--amber);--ts:var(--amber-soft)}#rep-tiles .tile:nth-child(6n){--tc:var(--pink);--ts:var(--pink-soft)}
+/* nhãn trạng thái */
+.pill{font-size:12.5px;padding:2px 10px;font-weight:600}
+.p-wait{background:var(--amber-soft);color:var(--amber)}
+.p-open{background:var(--blue-soft);color:var(--blue)}
+.p-done{background:var(--slate-soft);color:var(--slate)}
+.p-pub{background:var(--green-soft);color:var(--green)}
+.p-bad{background:var(--red-soft);color:var(--red)}
+.s-moi{background:var(--slate-soft);color:var(--slate)}.s-sdt{background:var(--teal-soft);color:var(--teal)}
+.s-hen{background:var(--purple-soft);color:var(--purple)}.s-den{background:var(--green-soft);color:var(--green)}
+.s-lai{background:var(--blue-soft);color:var(--blue)}.s-mat{background:var(--surface-2);color:var(--muted);text-decoration:line-through}
+.g-moi{background:var(--blue-soft);color:var(--blue)}.g-quen{background:var(--green-soft);color:var(--green)}.g-vip{background:var(--gold-soft);color:var(--gold)}
+.late{color:var(--red);background:var(--red-soft);padding:1px 8px;border-radius:999px}
+/* kênh */
+.ch{font-size:11.5px;padding:1px 7px;border-radius:5px}
+.ch-web{background:var(--teal-soft);color:var(--teal)}
+.ch-fb{background:#1877f2;color:#fff}.ch-zalo{background:#0068ff;color:#fff}
+.ch-phone{background:var(--purple-soft);color:var(--purple)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .ch-fb,:root:not([data-theme="light"]) .ch-zalo{color:#fff}}
+:root[data-theme="dark"] .ch-fb,:root[data-theme="dark"] .ch-zalo{color:#fff}
+:root[data-theme="dark"] .ch-fb{background:#1f5fbf}:root[data-theme="dark"] .ch-zalo{background:#0b55c9}
+/* danh sách chat: vạch màu theo trạng thái */
+.conv{border-left:5px solid transparent;padding:12px 14px}
+.conv.st-wait{border-left-color:var(--amber);background:color-mix(in srgb,var(--amber-soft) 45%,transparent)}
+.conv.st-open{border-left-color:var(--blue)}
+.conv.st-done{opacity:.78}
+.conv.urgent{border-left-color:var(--red);background:var(--red-soft)}
+.conv[aria-current="true"]{background:var(--blue-soft);box-shadow:inset 0 0 0 2px var(--blue)}
+.conv.unread .t>span::after{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--red);margin-left:6px;vertical-align:1px}
+/* tin nhắn: nhân viên xanh lá, tự động tím nhạt */
+.msg.nv.auto{background:var(--purple-soft);color:var(--fg);border:1px solid color-mix(in srgb,var(--purple) 30%,transparent)}
+.msg.nv.auto small{color:var(--purple);opacity:1}
+/* việc cần làm: mỗi loại một màu */
+.todo{border-left:5px solid var(--tc,var(--line))}
+.todo .tag{min-width:120px;text-align:center;font-weight:700;font-size:12.5px;padding:3px 8px;border-radius:999px;background:var(--ts);color:var(--tc);white-space:nowrap}
+.todo.k0{--tc:var(--red);--ts:var(--red-soft);background:color-mix(in srgb,var(--red-soft) 50%,transparent)}
+.todo.k1{--tc:var(--amber);--ts:var(--amber-soft)}.todo.k2{--tc:var(--pink);--ts:var(--pink-soft)}
+.todo.k3{--tc:var(--blue);--ts:var(--blue-soft)}.todo.k4{--tc:var(--purple);--ts:var(--purple-soft)}
+/* nút: to hơn, dễ bấm, màu theo hành động */
+.btn{min-height:38px;padding:8px 14px;border-radius:9px;font-weight:600}
+.btn.sm{min-height:34px;padding:6px 12px;font-size:13.5px}
+.btn.pri{box-shadow:0 1px 2px rgba(0,0,0,.15)}
+.btn.pri:hover{filter:brightness(1.08)}
+.btn[data-adone],.btn[data-fudone],.btn[data-aok],.btn[data-wok]{background:var(--green-soft);color:var(--green);border-color:color-mix(in srgb,var(--green) 40%,transparent)}
+.btn[data-avang],.btn[data-ahuy],.btn[data-scdel],.btn[data-wdel],.btn.danger{background:var(--red-soft);color:var(--red);border-color:color-mix(in srgb,var(--red) 35%,transparent)}
+.btn[data-gotab]{background:var(--amber-soft);color:var(--amber);border-color:color-mix(in srgb,var(--amber) 35%,transparent)}
+.quick button{padding:5px 12px;font-size:13px;text-align:left;background:var(--teal-soft);color:var(--teal);border-color:transparent;font-weight:500}
+.filters button{padding:4px 12px;font-size:13px}
+.filters button[aria-pressed="true"]{background:var(--blue);color:#fff;border-color:var(--blue)}
+.panel>h3{background:var(--surface-2);border-radius:var(--r) var(--r) 0 0}
+.auto-card{border-top:4px solid var(--amber)}
+.pcol{border-top:4px solid var(--line)}
+.pcol:nth-child(1){border-top-color:var(--slate)}.pcol:nth-child(2){border-top-color:var(--teal)}.pcol:nth-child(3){border-top-color:var(--purple)}
+.pcol:nth-child(4){border-top-color:var(--green)}.pcol:nth-child(5){border-top-color:var(--blue)}.pcol:nth-child(6){border-top-color:var(--muted)}
+@media (max-width:860px){.nav button{border-left:0;border-bottom:3px solid transparent}.nav button[aria-current="page"]{border-bottom-color:var(--c)}.todo .tag{min-width:0}}
 @media (prefers-reduced-motion:no-preference){.msg{animation:in .18s ease-out}@keyframes in{from{transform:translateY(4px);opacity:.4}}}
 </style>
 
@@ -765,7 +873,7 @@ function renderAll(){
     :`<div class="empty">Không có khách nào đang chờ. Thử bấm "Xem như khách" và gửi một tin nhắn.</div>`;
   // inbox list
   const shown=chats.filter(filtOK);
-  $("#conv-list").innerHTML=shown.length?shown.map(c=>`<button class="conv${c.unread?" unread":""}" data-open="${esc(c.id)}" aria-current="${c.id===sel}"><div class="t"><span class="ell">${chTag(c)}${esc(c.name)}${exTag(c)}</span><time>${fmt(c.updatedAt)}</time></div><div class="m ell">${esc(lastText(c))}</div><div style="margin-top:4px;display:flex;gap:6px;align-items:center;flex-wrap:wrap">${stPill(c.status)}${stagePill(c)}${segPill(c)}${c.staff?`<span class="sub">${esc(c.staff)}</span>`:""}${lateTag(c)}</div></button>`).join("")
+  $("#conv-list").innerHTML=shown.length?shown.map(c=>`<button class="conv st-${esc(c.status||"open")}${c.alert==="Khẩn cấp"&&c.status==="wait"?" urgent":""}${c.unread?" unread":""}" data-open="${esc(c.id)}" aria-current="${c.id===sel}"><div class="t"><span class="ell">${chTag(c)}${esc(c.name)}${exTag(c)}</span><time>${fmt(c.updatedAt)}</time></div><div class="m ell">${esc(lastText(c))}</div><div style="margin-top:4px;display:flex;gap:6px;align-items:center;flex-wrap:wrap">${stPill(c.status)}${stagePill(c)}${segPill(c)}${c.staff?`<span class="sub">${esc(c.staff)}</span>`:""}${lateTag(c)}</div></button>`).join("")
     :`<div class="empty">Chưa có cuộc tư vấn nào. Khi khách nhắn từ website, họ sẽ hiện ở đây.</div>`;
   $("#inbox").classList.toggle("has-sel",!!sel);
   renderThread();renderCustomers();renderPages();renderSite();renderWidget();renderAppts();renderCamps();renderAutoStats();renderReport();renderScripts();fillInfo();renderWaitlist();renderSecurity();fillAudience();renderV6();
@@ -773,7 +881,7 @@ function renderAll(){
 document.addEventListener("click",e=>{const o=e.target.closest("[data-open]");if(!o)return;openChat(o.dataset.open)});
 function openChat(id){sel=id;if(tab!=="tu-van")showTab("tu-van");const c=S.chats.find(x=>x.id===id);if(c&&c.unread)saveChat(id,{unread:false});else renderAll();setTimeout(()=>$("#reply").focus(),0)}
 
-function msgHtml(m){const cls=m.from==="nv"?"nv":m.from==="khach"?"khach":"sys";return `<div class="msg ${cls}">${esc(m.text)}${m.actions?`<small>Kèm nút: Xác nhận · Dời lịch</small>`:""}${cls!=="sys"?`<small>${fmt(m.at)}${m.by?" · "+esc(m.by):""}</small>`:""}</div>`}
+function msgHtml(m){const cls=m.from==="nv"?"nv":m.from==="khach"?"khach":"sys";return `<div class="msg ${cls}${isAutoMsg(m)?" auto":""}">${esc(m.text)}${m.actions?`<small>Kèm nút: Xác nhận · Dời lịch</small>`:""}${cls!=="sys"?`<small>${fmt(m.at)}${m.by?" · "+esc(m.by):""}</small>`:""}</div>`}
 function renderThreadV1(){
   const c=S.chats.find(x=>x.id===sel);
   $("#compose").hidden=!c;
@@ -943,7 +1051,7 @@ $("#camp-form").onsubmit=e=>{e.preventDefault();const id=editingCamp||genId(),ol
 const DAY=86400000;
 const visits=c=>apptsOfKey(pkey(c)).filter(a=>a.status==="done").length;
 const seg=c=>c.vip||visits(c)>=(+S.settings.a_vipMin||5)?"vip":visits(c)>=2?"quen":"moi";
-const SEG={moi:["Khách mới","p-open"],quen:["Khách quen","p-pub"],vip:["VIP","p-wait"]};
+const SEG={moi:["Khách mới","g-moi"],quen:["Khách quen","g-quen"],vip:["VIP ★","g-vip"]};
 const segPill=c=>{const s=SEG[seg(c)];return `<span class="pill ${s[1]}">${s[0]}</span>`};
 function waitMin(c){if(c.status!=="wait")return 0;const m=(c.messages||[]).filter(x=>x.from==="khach").slice(-1)[0];return m?Math.floor((Date.now()-m.at)/60000):0}
 const lateTag=c=>{const w=waitMin(c);return (c.alert?`<span class="late">${esc(c.alert)}</span> `:"")+(w>=(+S.settings.a_waitMin||5)?`<span class="late">Chờ ${w>=120?Math.floor(w/60)+" giờ":w+" phút"}</span>`:"")};
@@ -1363,7 +1471,7 @@ const STG=Object.fromEntries(STAGES.map(s=>[s[0],s]));
 function stageOf(ap,phone,lost){const live=ap.some(a=>a.status==="sap"),d=ap.filter(a=>a.status==="done").length;
   if(lost&&!live&&!d)return"mat";if(d>=2)return"lai";if(d)return"den";if(live||ap.some(a=>a.status==="vang"))return"hen";return normPhone(phone)?"sdt":"moi"}
 const stage=c=>stageOf(apptsOfKey(pkey(c)),c.phone,c.lost);
-const stagePill=c=>{const k=stage(c);return `<span class="pill ${k==="mat"?"p-done":k==="den"||k==="lai"?"p-pub":"p-open"}">${STG[k][1]}</span>`};
+const stagePill=c=>{const k=stage(c);return `<span class="pill s-${k}">${STG[k][1]}</span>`};
 const safeUrl=u=>/^https:\/\//i.test(String(u||"").trim())?String(u).trim():"";
 let actx=null;
 function beep(){if(!S.settings.sound)return;try{actx=actx||new (window.AudioContext||window.webkitAudioContext)();const o=actx.createOscillator(),g=actx.createGain();o.frequency.value=880;g.gain.value=.06;o.connect(g);g.connect(actx.destination);o.start();o.stop(actx.currentTime+.2)}catch(e){}}
@@ -1467,7 +1575,7 @@ function todoItems(){const now=Date.now(),out=[];
   S.chats.filter(followDue).forEach(c=>out.push([3,"Hẹn theo dõi",c.name,c.followNote||"",`<button class="btn sm" data-open="${esc(c.id)}">Mở</button><button class="btn sm" data-fudone="${esc(c.id)}">Xong</button>`]));
   S.appts.filter(a=>a.status==="sap"&&a.time<now-60*60000).forEach(a=>out.push([4,"Quá giờ hẹn",a.name,fmtFull(a.time)+" · chưa cập nhật đến hay không",`<button class="btn sm" data-adone="${esc(a.id)}">Đã đến</button><button class="btn sm" data-avang="${esc(a.id)}">Không đến</button>`]));
   return out.sort((a,b)=>a[0]-b[0])}
-const todoRow=t=>`<div class="row"><span class="late" style="min-width:110px">${esc(t[1])}</span><div class="grow"><b>${esc(t[2])}</b><div class="sub ell">${esc(t[3])}</div></div><div style="display:flex;gap:6px;flex-wrap:wrap">${t[4]}</div></div>`;
+const todoRow=t=>`<div class="row todo k${t[0]}"><span class="tag">${esc(t[1])}</span><div class="grow"><b>${esc(t[2])}</b><div class="sub ell">${esc(t[3])}</div></div><div style="display:flex;gap:6px;flex-wrap:wrap">${t[4]}</div></div>`;
 function renderV6(){try{
   const now=Date.now(),todo=todoItems();
   $("#ov-todo").innerHTML=todo.length?todo.slice(0,30).map(todoRow).join(""):`<div class="empty">Không còn việc nào tồn đọng. Mọi khách đều đã được xử lý.</div>`;
