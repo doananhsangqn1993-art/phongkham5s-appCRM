@@ -2,7 +2,15 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0d6b5c">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="CRM 5S">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="robots" content="noindex,nofollow">
 <title>Phòng khám 5S · CRM</title>
 <!-- Nối trang quản trị với máy chủ: đăng nhập, đồng bộ dữ liệu mỗi 3 giây (thay cho cơ sở dữ liệu của bản mẫu). -->
@@ -501,6 +509,83 @@ section[data-pane]>.sec-head h2,section[data-pane] h2:first-child{padding-left:1
   .cinfo{position:static!important;display:block!important;width:auto!important;box-shadow:none!important}
 }
 @media (min-width:2200px){.inbox{grid-template-columns:360px minmax(0,1fr) 360px!important}.msg{max-width:min(70%,900px)}}
+/* ===== Bản điện thoại (v10): thanh trên gọn, thanh mục ở đáy, Tư vấn ba bước danh sách → chat → thông tin ===== */
+.more-btn,.m-sheet,.m-only{display:none}
+@media (max-width:860px){
+  :root{--topH:52px;--navH:64px}
+  body{font-size:15px;-webkit-tap-highlight-color:transparent;overscroll-behavior-y:none}
+  input,select,textarea{font-size:16px!important}
+  .top{flex-wrap:nowrap;gap:8px;padding-block:8px;min-height:var(--topH)}
+  .top .brand{font-size:16px;white-space:nowrap}
+  .top .sync span{display:none}
+  .top .role-sel,.top .seg,.top>.btn{display:none}
+  .wrap{padding-left:max(12px,env(safe-area-inset-left,0px));padding-right:max(12px,env(safe-area-inset-right,0px));padding-top:12px;padding-bottom:calc(var(--navH) + 20px + env(safe-area-inset-bottom,0px))}
+  .admin{display:block}
+  /* thanh mục cố định ở đáy như ứng dụng */
+  .nav{position:fixed;left:0;right:0;bottom:0;z-index:40;display:grid!important;grid-template-columns:repeat(5,1fr);gap:0!important;overflow:visible;
+    background:var(--surface);border-top:1px solid var(--line);box-shadow:0 -4px 16px rgba(0,0,0,.06);padding:4px max(4px,env(safe-area-inset-right,0px)) calc(4px + env(safe-area-inset-bottom,0px)) max(4px,env(safe-area-inset-left,0px))}
+  .nav button{display:none;flex-direction:column;justify-content:center;align-items:center;gap:2px;min-height:56px;padding:4px 2px!important;border:0!important;border-radius:12px;font-size:0;background:transparent!important;color:var(--muted)}
+  .nav button[data-tab=tong-quan],.nav button[data-tab=tu-van],.nav button[data-tab=lich-hen],.nav button[data-tab=phieu],.nav .more-btn{display:flex}
+  .nav button::before{width:44px!important;height:28px!important;border-radius:999px!important;font-size:17px!important;background:transparent!important}
+  .nav button::after{content:attr(data-short);font-size:11.5px;font-weight:600;line-height:1.2;white-space:nowrap}
+  .nav button[aria-current="page"]{color:var(--c)}
+  .nav button[aria-current="page"]::before{background:var(--cs)!important}
+  .nav button .badge{position:absolute;top:2px;left:calc(50% + 6px);margin:0;font-size:10.5px;min-width:18px;padding:0 4px;line-height:17px}
+  .nav .more-btn{--c:var(--slate);--cs:var(--slate-soft);--ic:"☰"}
+  body.m-more .nav .more-btn::before{background:var(--cs)!important}
+  /* bảng "Thêm": các mục còn lại + vai trò, thử khung chat, đăng xuất */
+  .m-sheet{position:fixed;left:0;right:0;bottom:calc(var(--navH) + env(safe-area-inset-bottom,0px));z-index:39;background:var(--surface);border-top:1px solid var(--line);
+    border-radius:18px 18px 0 0;box-shadow:0 -10px 30px rgba(0,0,0,.18);padding:14px 12px 12px;max-height:75dvh;overflow:auto}
+  body.m-more .m-sheet{display:block}
+  body.m-more::after{content:"";position:fixed;inset:0;z-index:38;background:rgba(0,0,0,.3)}
+  .m-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+  .m-grid button{display:flex;flex-direction:column;align-items:center;gap:6px;padding:12px 4px;border:1px solid var(--line);border-radius:14px;background:var(--bg);font-size:13px;font-weight:600;text-align:center;line-height:1.25;min-height:84px;position:relative}
+  .m-grid button i{font-style:normal;font-size:22px;width:42px;height:42px;display:grid;place-items:center;border-radius:12px;background:var(--cs,var(--surface-2))}
+  .m-grid button[aria-current="page"]{border-color:var(--c,var(--accent));background:var(--cs,var(--accent-soft))}
+  .m-grid .badge{position:absolute;top:6px;right:6px}
+  .m-acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;padding-top:12px;border-top:1px solid var(--line);align-items:center}
+  .m-acts .role-sel{font-size:14px;flex:1 1 100%}
+  .m-acts .role-sel select{flex:1;padding:8px 10px;border-radius:10px}
+  .m-acts .btn{flex:1 1 0;min-height:44px}
+  /* nút, ô chọn dễ bấm hơn */
+  .btn{min-height:40px}
+  .btn.sm{min-height:36px}
+  .row{flex-wrap:wrap;padding:12px}
+  .row>.grow{flex:1 1 100%!important;min-width:0!important}
+  .row .sub.ell{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+  .sec-head h2{font-size:19px}
+  .tiles{gap:8px}
+  .tbl-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+  .wg{width:calc(100vw - 16px);right:8px;bottom:calc(var(--navH) + 80px)}
+  /* ===== Tư vấn trên điện thoại ===== */
+  body[data-tab=tu-van] [data-pane=tu-van]>.sec-head{display:none}
+  body[data-tab=tu-van] .wrap{padding:0;padding-bottom:0}
+  .inbox{border:0;border-radius:0;min-height:0;height:calc(100dvh - var(--topH) - var(--navH) - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px))!important}
+  .inbox.has-sel{height:calc(100dvh - var(--topH) - env(safe-area-inset-top,0px))!important}
+  body[data-tab=tu-van]:has(.inbox.has-sel) .nav{display:none!important}
+  .lhead{padding:10px 12px}
+  .ltabs button{padding:8px 4px;font-size:13px}
+  .conv{padding:12px;min-height:68px}
+  .av{width:44px;height:44px}
+  .cinfo,.cinfo:empty{display:none}
+  .inbox.show-info .cinfo{display:block;position:absolute;inset:0;width:100%;border-left:0;box-shadow:none;z-index:8}
+  .ci-close{min-width:44px;font-size:16px}
+  .thead{gap:8px;padding:8px 10px;flex-wrap:wrap}
+  .thead .back{min-width:40px;min-height:40px;font-size:24px;line-height:1;padding:0 8px}
+  .thead .av{width:38px;height:38px}
+  .th-name b{font-size:15.5px}
+  .th-act{gap:6px;order:5;width:100%}
+  .th-act .btn{min-height:38px}
+  .msgs{padding:12px 10px;overscroll-behavior:contain}
+  .msg{max-width:86%}
+  .compose{padding:8px 10px calc(8px + env(safe-area-inset-bottom,0px))}
+  .cin textarea{height:44px;min-height:44px}
+  .cin .btn.pri{padding:0 16px;min-height:44px}
+  .qbtn{min-height:44px;min-width:44px}
+  .quick{max-height:50dvh}
+  #suggest{font-size:13.5px}
+}
+@media (max-width:860px) and (display-mode:standalone){.top{padding-top:8px}}
 @media (prefers-reduced-motion:no-preference){.msg{animation:in .18s ease-out}@keyframes in{from{transform:translateY(4px);opacity:.4}}}
 </style>
 
@@ -1773,6 +1858,62 @@ function renderV6(){try{
 setInterval(renderAll,60000);
 applyRole();initUser();
 fillSettings();renderAll();renderLog();connect();
+})();
+</script>
+<script>
+/* Bản điện thoại: thanh mục ở đáy, bảng "Thêm", nút quay lại của điện thoại đóng khung chat, cài như ứng dụng */
+(function(){
+  const mq = matchMedia("(max-width:860px)"), nav = document.querySelector(".nav"); if (!nav) return;
+  const SHORT = {"tong-quan":"Tổng quan","tu-van":"Tư vấn","lich-hen":"Lịch hẹn","phieu":"Chăm sóc","khuyen-mai":"Khuyến mãi","khach-hang":"Bệnh nhân","kich-ban":"Kịch bản","tu-dong":"Tự động","bao-cao":"Báo cáo","cai-dat":"Cài đặt chat","bao-mat":"Bảo mật"};
+  const MAIN = ["tong-quan","tu-van","lich-hen","phieu"];
+  const tabs = [...nav.querySelectorAll("button[data-tab]")];
+  tabs.forEach(b => b.dataset.short = SHORT[b.dataset.tab] || b.title || "");
+  const more = document.createElement("button"); more.type = "button"; more.className = "more-btn"; more.dataset.short = "Thêm"; more.setAttribute("aria-label", "Các mục khác"); more.setAttribute("aria-expanded", "false");
+  nav.appendChild(more);
+  const sheet = document.createElement("div"); sheet.className = "m-sheet"; sheet.setAttribute("role", "dialog"); sheet.setAttribute("aria-label", "Các mục khác");
+  const others = tabs.filter(b => !MAIN.includes(b.dataset.tab));
+  sheet.innerHTML = '<div class="m-grid">' + others.map(b => { const cs = getComputedStyle(b); return '<button type="button" data-mtab="' + b.dataset.tab + '" style="--c:' + cs.getPropertyValue("--c") + ';--cs:' + cs.getPropertyValue("--cs") + '"><i>' + cs.getPropertyValue("--ic").replace(/"/g, "").trim() + '</i>' + (b.title || b.dataset.short) + '</button>' }).join("") + '</div>'
+    + '<div class="m-acts"><button type="button" class="btn" data-mact="demo">💬 Thử khung chat</button><button type="button" class="btn" data-mact="logout">Đăng xuất</button></div>';
+  document.body.appendChild(sheet);
+  const setMore = on => { document.body.classList.toggle("m-more", on); more.setAttribute("aria-expanded", String(on)) };
+  more.onclick = e => { e.stopPropagation(); setMore(!document.body.classList.contains("m-more")) };
+  sheet.addEventListener("click", e => {
+    const t = e.target.closest("[data-mtab]"), a = e.target.closest("[data-mact]");
+    if (t) { nav.querySelector('[data-tab="' + t.dataset.mtab + '"]').click(); setMore(false); scrollTo(0, 0) }
+    if (a && a.dataset.mact === "demo") window.open("/demo.html", "_blank", "noopener");
+    if (a && a.dataset.mact === "logout" && window.CRM) window.CRM.logout();
+  });
+  document.addEventListener("click", e => { if (document.body.classList.contains("m-more") && !sheet.contains(e.target) && e.target !== more) setMore(false) });
+  nav.addEventListener("click", e => { if (e.target.closest("button[data-tab]") && mq.matches) { setMore(false); scrollTo(0, 0) } });
+  // Ô chọn vai trò: trên điện thoại chuyển vào bảng "Thêm"
+  const role = document.querySelector(".role-sel"), top = document.querySelector("header.top"), acts = sheet.querySelector(".m-acts");
+  const place = () => { if (!role) return; if (mq.matches) acts.prepend(role); else if (role.parentNode !== top) top.insertBefore(role, top.querySelector(".seg")) };
+  mq.addEventListener("change", place); place();
+  // Đánh dấu "Thêm" khi đang ở một mục phụ; chép số đếm sang bảng
+  const sync = () => {
+    const cur = document.body.dataset.tab || "tong-quan", inMore = !MAIN.includes(cur);
+    more.setAttribute("aria-current", inMore ? "page" : "false"); if (!inMore) more.removeAttribute("aria-current");
+    sheet.querySelectorAll("[data-mtab]").forEach(x => { if (x.dataset.mtab === cur) x.setAttribute("aria-current", "page"); else x.removeAttribute("aria-current") });
+  };
+  new MutationObserver(sync).observe(document.body, { attributes: true, attributeFilter: ["data-tab"] }); sync();
+  // Nút quay lại (Android) / vuốt lại: đóng thông tin khách, rồi về danh sách chat thay vì thoát app
+  const inbox = document.getElementById("inbox"); let pushed = false, popping = false;
+  if (inbox) new MutationObserver(() => {
+    const open = inbox.classList.contains("has-sel");
+    if (!mq.matches) return;
+    if (open && !pushed) { history.pushState({ pk5chat: 1 }, ""); pushed = true }
+    else if (!open && pushed && !popping) { pushed = false; history.back() }
+  }).observe(inbox, { attributes: true, attributeFilter: ["class"] });
+  addEventListener("popstate", () => {
+    if (document.body.classList.contains("m-more")) { setMore(false) }
+    if (!pushed) return;
+    if (inbox && inbox.classList.contains("show-info")) { const c = document.getElementById("ci-close"); if (c) { c.click(); history.pushState({ pk5chat: 1 }, ""); return } }
+    pushed = false; popping = true;
+    const b = document.getElementById("back"); if (b) b.click();
+    setTimeout(() => popping = false, 0);
+  });
+  // Cài như ứng dụng (màn hình chính): cần service worker đơn giản
+  if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("/sw.js").catch(() => {});
 })();
 </script>
 </body>

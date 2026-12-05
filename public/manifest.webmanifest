@@ -1,0 +1,17 @@
+{
+  "name": "Phòng khám 5S · CRM",
+  "short_name": "CRM 5S",
+  "description": "Quản lý tư vấn, lịch hẹn và chăm sóc khách của Phòng khám 5S",
+  "lang": "vi",
+  "start_url": "/?app=1",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f3f5f4",
+  "theme_color": "#0d6b5c",
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
