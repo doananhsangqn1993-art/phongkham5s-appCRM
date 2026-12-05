@@ -84,6 +84,19 @@ check(/Quá hạn trả lời|Hẹn theo dõi/.test(await admin.textContent("#ov
 await admin.click("[data-tab=phieu]"); check((await admin.textContent("#sat-box")).includes("5 ★"), "tab Phễu & chăm sóc có số liệu hài lòng");
 await admin.setViewportSize({ width: 400, height: 800 });
 check(await admin.evaluate(() => document.documentElement.scrollWidth) <= 400, "không tràn ngang trên điện thoại");
+log("8. Bản điện thoại");
+check(await admin.isVisible(".nav .more-btn") && await admin.isVisible(".nav [data-tab=tu-van]"), "thanh mục ở đáy màn hình có nút Thêm");
+await admin.click(".nav .more-btn"); await admin.click("[data-mtab=khach-hang]"); await admin.waitForTimeout(400);
+check(await admin.evaluate(() => document.body.dataset.tab) === "khach-hang", "bảng Thêm mở được mục phụ");
+await admin.click(".nav [data-tab=tu-van]"); await admin.waitForTimeout(500);
+if (await admin.isVisible("#back")) { await admin.click("#back"); await admin.waitForTimeout(300) }
+await admin.locator("#conv-list .conv").first().click(); await admin.waitForTimeout(500);
+check(await admin.isVisible("#reply") && !(await admin.isVisible("#conv-list")), "mở chat: khung chat chiếm cả màn hình");
+await admin.click("#info-btn"); await admin.waitForTimeout(300); check(await admin.isVisible("#cinfo .ci-dl"), "xem thông tin khách");
+await admin.goBack(); await admin.waitForTimeout(400); check(!(await admin.isVisible("#cinfo .ci-dl")) && await admin.isVisible("#reply"), "nút quay lại của điện thoại đóng thông tin khách");
+await admin.goBack(); await admin.waitForTimeout(400); check(await admin.isVisible("#conv-list .conv"), "quay lại lần nữa về danh sách chat");
+const man = await fetch(BASE + "/manifest.webmanifest").then(r => r.json()).catch(() => ({}));
+check(man.display === "standalone" && (await fetch(BASE + "/icons/icon-512.png")).ok && (await fetch(BASE + "/sw.js")).ok, "cài lên màn hình chính được (manifest, biểu tượng, service worker)");
 await admin.screenshot({ path: "test/admin.png" }); await site.screenshot({ path: "test/widget.png" });
 
 log(errs.length ? "Lỗi trình duyệt:\n" + errs.join("\n") : "Không có lỗi trình duyệt.");
