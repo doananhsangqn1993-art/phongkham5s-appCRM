@@ -13,10 +13,11 @@ const eq = (a, b) => a.length === b.length && [...a].every((c, i) => c === b[i])
 
 /* ---------- Facebook ---------- */
 const GRAPH = "https://graph.facebook.com/v26.0";
-// Mã xác minh webhook: dùng FB_VERIFY_TOKEN nếu có, nếu không thì tự tạo từ SESSION_SECRET (hiện ở trang Cài đặt cho quản lý).
+// Mã xác minh webhook: dùng FB_VERIFY_TOKEN nếu có, nếu không thì tự tạo từ SESSION_SECRET và ADMIN_PASSWORD (hiện ở trang Cài đặt cho quản lý).
 export async function fbVerifyToken(env) {
   if (env.FB_VERIFY_TOKEN) return env.FB_VERIFY_TOKEN;
-  return env.SESSION_SECRET ? "pk5s-" + (await hmacHex(env.SESSION_SECRET, "fb-verify")).slice(0, 20) : "";
+  const key = (env.SESSION_SECRET || "") + "|" + (env.ADMIN_PASSWORD || "");
+  return key !== "|" ? "pk5s-" + (await hmacHex(key, "fb-verify")).slice(0, 20) : "";
 }
 // Nhiều Fanpage: FB_PAGE_TOKEN, FB_PAGE_TOKEN_2, FB_PAGE_TOKEN_3... Mỗi tin nhắn đến mang mã Fanpage (entry.id), gửi lại bằng đúng mã của Fanpage đó.
 const fbTokens = env => Object.keys(env).filter(k => /^FB_PAGE_TOKEN(_\d+)?$/.test(k)).sort((a, b) => (+a.split("_")[3] || 1) - (+b.split("_")[3] || 1)).map(k => env[k]).filter(Boolean);
