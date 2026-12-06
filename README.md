@@ -62,6 +62,16 @@ Rồi chạy `python3 _nguon/build.py` và đưa lên GitHub. (Hoặc nhắn Cla
 
 ---
 
+## Dùng trên điện thoại
+
+Trang quản trị tự đổi sang bố cục điện thoại khi màn hình hẹp: thanh mục ở đáy (Tổng quan, Tư vấn, Lịch hẹn, Chăm sóc, Thêm), Tư vấn đi từng bước danh sách → chat → thông tin khách, nút quay lại của điện thoại đóng từng bước.
+
+Cài như ứng dụng (biểu tượng "CRM 5S" trên màn hình chính, mở toàn màn hình):
+- iPhone: mở địa chỉ app bằng Safari, bấm nút Chia sẻ, chọn "Thêm vào MH chính".
+- Android: mở bằng Chrome, bấm ⋮, chọn "Cài đặt ứng dụng" (hoặc "Thêm vào màn hình chính").
+
+Lần đầu mở từ biểu tượng cần đăng nhập lại một lần. Service worker (`public/sw.js`) không lưu dữ liệu khách vào máy.
+
 ## Nối Facebook Messenger (không bắt buộc)
 
 Cần một Fanpage và quyền quản trị Fanpage.
