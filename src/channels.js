@@ -12,9 +12,36 @@ const sha256 = async s => hex(await crypto.subtle.digest("SHA-256", enc.encode(s
 const eq = (a, b) => a.length === b.length && [...a].every((c, i) => c === b[i]);
 
 /* ---------- Facebook ---------- */
-export function fbVerify(url, env) {
-  const p = url.searchParams;
-  if (p.get("hub.mode") === "subscribe" && env.FB_VERIFY_TOKEN && p.get("hub.verify_token") === env.FB_VERIFY_TOKEN) return new Response(p.get("hub.challenge") || "");
+const GRAPH = "https://graph.facebook.com/v26.0";
+// Mã xác minh webhook: dùng FB_VERIFY_TOKEN nếu có, nếu không thì tự tạo từ SESSION_SECRET (hiện ở trang Cài đặt cho quản lý).
+export async function fbVerifyToken(env) {
+  if (env.FB_VERIFY_TOKEN) return env.FB_VERIFY_TOKEN;
+  return env.SESSION_SECRET ? "pk5s-" + (await hmacHex(env.SESSION_SECRET, "fb-verify")).slice(0, 20) : "";
+}
+// Nhiều Fanpage: FB_PAGE_TOKEN, FB_PAGE_TOKEN_2, FB_PAGE_TOKEN_3... Mỗi tin nhắn đến mang mã Fanpage (entry.id), gửi lại bằng đúng mã của Fanpage đó.
+const fbTokens = env => Object.keys(env).filter(k => /^FB_PAGE_TOKEN(_\d+)?$/.test(k)).sort((a, b) => (+a.split("_")[3] || 1) - (+b.split("_")[3] || 1)).map(k => env[k]).filter(Boolean);
+let pageCache = null;
+export async function fbPages(env) {
+  if (pageCache) return pageCache;
+  const m = {};
+  for (const t of fbTokens(env)) {
+    try { const j = await (await fetch(`${GRAPH}/me?fields=id,name&access_token=${encodeURIComponent(t)}`)).json(); if (j.id) m[j.id] = { token: t, name: j.name || "" } } catch (e) {}
+  }
+  if (Object.keys(m).length === fbTokens(env).length) pageCache = m;
+  return m;
+}
+async function fbToken(env, page) {
+  const toks = fbTokens(env);
+  if (toks.length <= 1 || !page) return toks[0] || "";
+  const m = await fbPages(env); return (m[page] && m[page].token) || toks[0];
+}
+export async function fbPageName(env, page) {
+  if (!page || fbTokens(env).length <= 1) return "";
+  const m = await fbPages(env); return (m[page] && m[page].name) || "";
+}
+export async function fbVerify(url, env) {
+  const p = url.searchParams, want = await fbVerifyToken(env);
+  if (p.get("hub.mode") === "subscribe" && want && p.get("hub.verify_token") === want) return new Response(p.get("hub.challenge") || "");
   return new Response("forbidden", { status: 403 });
 }
 // Trả về danh sách {uid, text}
@@ -27,17 +54,17 @@ export async function fbParse(req, env, raw) {
   for (const e of body.entry || []) for (const m of e.messaging || []) {
     if (!m.sender || !m.message || m.message.is_echo) continue;
     const text = m.message.text || (m.message.attachments ? "[Khách gửi tệp đính kèm, mở Messenger để xem]" : "");
-    if (text) out.push({ uid: String(m.sender.id), text });
+    if (text) out.push({ uid: String(m.sender.id), text, page: String(e.id || (m.recipient && m.recipient.id) || "") });
   }
   return out;
 }
-export async function fbName(env, uid) {
-  if (!env.FB_PAGE_TOKEN) return "";
-  try { const r = await fetch(`https://graph.facebook.com/v21.0/${uid}?fields=first_name,last_name&access_token=${encodeURIComponent(env.FB_PAGE_TOKEN)}`); const j = await r.json(); return [j.last_name, j.first_name].filter(Boolean).join(" ") } catch (e) { return "" }
+export async function fbName(env, uid, page) {
+  const tk = await fbToken(env, page); if (!tk) return "";
+  try { const r = await fetch(`${GRAPH}/${uid}?fields=first_name,last_name&access_token=${encodeURIComponent(tk)}`); const j = await r.json(); return [j.last_name, j.first_name].filter(Boolean).join(" ") } catch (e) { return "" }
 }
-async function fbSend(env, uid, text) {
-  if (!env.FB_PAGE_TOKEN) return "Chưa cài FB_PAGE_TOKEN";
-  const r = await fetch("https://graph.facebook.com/v21.0/me/messages?access_token=" + encodeURIComponent(env.FB_PAGE_TOKEN), {
+async function fbSend(env, uid, text, page) {
+  const tk = await fbToken(env, page); if (!tk) return "Chưa cài FB_PAGE_TOKEN";
+  const r = await fetch(GRAPH + "/me/messages?access_token=" + encodeURIComponent(tk), {
     method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ recipient: { id: uid }, messaging_type: "RESPONSE", message: { text: text.slice(0, 1990) } })
   });
@@ -98,7 +125,7 @@ export async function deliver(env, outbox) {
   for (const o of outbox) {
     if (!o.uid) continue;
     let err = "";
-    try { err = o.channel === "fb" ? await fbSend(env, o.uid, o.text) : o.channel === "zalo" ? await zaloSend(env, o.uid, o.text) : "" } catch (e) { err = "Lỗi mạng khi gửi" }
+    try { err = o.channel === "fb" ? await fbSend(env, o.uid, o.text, o.page) : o.channel === "zalo" ? await zaloSend(env, o.uid, o.text) : "" } catch (e) { err = "Lỗi mạng khi gửi" }
     if (err) fails.push({ chatId: o.chatId, err });
   }
   if (fails.length) {

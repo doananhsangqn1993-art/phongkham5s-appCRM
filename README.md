@@ -74,22 +74,24 @@ Lần đầu mở từ biểu tượng cần đăng nhập lại một lần. Se
 
 ## Nối Facebook Messenger (không bắt buộc)
 
-Cần một Fanpage và quyền quản trị Fanpage.
+Cần Fanpage (Trang) và quyền quản trị Fanpage. Trang cá nhân (tài khoản Facebook của một người) không nối được, Facebook không cho phần mềm đọc tin nhắn của trang cá nhân. Nối được nhiều Fanpage vào cùng hộp thư.
 
-1. Vào **https://developers.facebook.com** > **My Apps** > **Create App** > chọn loại **Business**. Thêm sản phẩm **Messenger**.
-2. Trong **Messenger** > **API settings**, nối Fanpage và bấm **Generate token** để lấy **Page access token**.
-3. Trong Cloudflare (Variables and Secrets) thêm các Secret:
-   - `FB_PAGE_TOKEN`: Page access token vừa lấy
-   - `FB_VERIFY_TOKEN`: một chuỗi bạn tự đặt, ví dụ `pk5s-xac-minh-2026`
-   - `FB_APP_SECRET`: lấy ở **App settings** > **Basic** > **App secret**
-4. Ở mục **Webhooks** của Messenger: Callback URL là `https://<địa-chỉ-app>/webhook/fb`, Verify token là chuỗi `FB_VERIFY_TOKEN`. Bấm **Verify and save**, rồi đăng ký (Subscribe) Fanpage với các mục `messages`.
-5. Chuyển app sang chế độ **Live**. Trang chính sách quyền riêng tư dùng `https://tietnieu5s.com/chinh-sach-bao-mat.html`.
+1. Vào **https://developers.facebook.com**, bấm **My Apps** > **Create App**. Đặt tên (ví dụ `CRM Phong kham 5S`), chọn trường hợp dùng **Engage with customers on Messenger from Meta** (Tương tác với khách hàng trên Messenger), chọn hoặc tạo Business portfolio, bấm **Create app**.
+2. Mở trang **Cài đặt** của app CRM, mục **Kênh kết nối**: ở dòng Facebook Messenger có sẵn **Callback URL** và **Verify token**.
+3. Trong app Facebook, vào **Use cases** > **Customize** > **Messenger API Settings**:
+   - Mục **Configure webhooks**: dán Callback URL và Verify token ở bước 2, bấm **Verify and save**.
+   - Mục **Generate access tokens**: bấm **Connect** (hoặc Add Page), chọn Fanpage. Bấm **Generate** cạnh Fanpage, sao chép mã (Page access token). Bật **Webhook subscriptions** cho Fanpage, tích ô `messages`.
+4. Trong Cloudflare, Worker **phongkham5s-appcrm** > **Settings** > **Variables and Secrets** > **Add**, loại **Secret**:
+   - `FB_PAGE_TOKEN`: mã của Fanpage thứ nhất. Fanpage thứ hai là `FB_PAGE_TOKEN_2`, thứ ba `FB_PAGE_TOKEN_3`.
+   - `FB_APP_SECRET`: trong app Facebook, **App settings** > **Basic** > **App secret** (bấm Show).
+   Bấm **Deploy**. Dòng Facebook trong trang Cài đặt chuyển sang "Đã kết nối" và hiện tên các Fanpage.
+5. Xuất bản app: **Publish** (chế độ Live). Trang chính sách quyền riêng tư: `https://tietnieu5s.com/chinh-sach-bao-mat.html`.
 
-Lưu ý: để trả lời mọi người nhắn Fanpage (không chỉ quản trị viên), Facebook yêu cầu duyệt quyền `pages_messaging` (App Review) và có thể yêu cầu xác minh doanh nghiệp. Facebook chỉ cho Fanpage nhắn tự do trong 24 giờ kể từ tin cuối của khách; tin nhắc lịch gửi sau 24 giờ có thể bị chặn, khi đó app ghi chú vào cuộc chat để lễ tân gọi điện.
+Lưu ý: khi app Facebook chưa được duyệt, chỉ người có vai trò trong app (quản trị viên, nhà phát triển, người thử) nhắn tới mới vào CRM, nên dùng chính tài khoản của mình để thử. Để nhận tin của mọi khách, gửi xét duyệt quyền `pages_messaging` (App Review, quyền Advanced access) và có thể cần xác minh doanh nghiệp. Facebook chỉ cho Fanpage nhắn tự do trong 24 giờ kể từ tin cuối của khách; tin nhắc lịch gửi sau 24 giờ có thể bị chặn, khi đó app ghi chú vào cuộc chat để lễ tân gọi điện.
 
 ## Nối Zalo OA (không bắt buộc)
 
-Cần Zalo Official Account (OA) của phòng khám. Zalo cá nhân không nối được.
+Cần Zalo Official Account (OA) của phòng khám, đã xác thực. Zalo cá nhân (kể cả số điện thoại có Zalo) không nối được. Zalo hiện chỉ mở API cho OA dùng gói trả phí, xem giá ở https://oa.zalo.me.
 
 1. Vào **https://developers.zalo.me**, tạo ứng dụng, liên kết với OA. Bật **Official Account API**.
 2. Xác thực tên miền: Zalo đưa một tệp `zalo_verifier....html` có mã trong thẻ `meta`. Thêm Secret `ZALO_SITE_VERIFY` là mã đó, rồi bấm xác thực với địa chỉ app.

@@ -42,7 +42,7 @@ export function makeEngine(S, opts = {}) {
     const c = chat(chatId); if (!c) return false; const at = now();
     const msgs = list.map((m, i) => ({ at: at + i, ...m }));
     c.messages = [...(c.messages || []), ...msgs].slice(-300); c.updatedAt = at; touch("chats", chatId);
-    msgs.forEach(m => { if (m.from === "nv" && (c.channel === "fb" || c.channel === "zalo")) outbox.push({ chatId, channel: c.channel, uid: c.uid, text: channelText(m) }) });
+    msgs.forEach(m => { if (m.from === "nv" && (c.channel === "fb" || c.channel === "zalo")) outbox.push({ chatId, channel: c.channel, uid: c.uid, page: c.pageId || "", text: channelText(m) }) });
     return true
   }
   const pushNv = (id, text, by, extra) => pushMsgs(id, [{ from: "nv", text, by: by || "", ...(extra || {}) }]);
@@ -363,9 +363,9 @@ export function makeEngine(S, opts = {}) {
   }
 
   /* ---- Facebook / Zalo: tìm hoặc tạo cuộc chat theo người gửi ---- */
-  function channelChat(channel, uid, name) {
+  function channelChat(channel, uid, name, pageId, pageName) {
     let c = S.chats.find(x => x.channel === channel && x.uid === uid);
-    if (!c) { const id = channel + "_" + uid, t = now(); c = saveChat(id, { channel, uid, name: name || (channel === "fb" ? "Khách Facebook" : "Khách Zalo"), phone: "", status: "wait", unread: true, createdAt: t, updatedAt: t, consent: false, staff: s().a_assign && isOpenAt(t) ? pickStaff() : "", source: channel === "fb" ? "Facebook" : "Zalo", messages: [] }) }
+    if (!c) { const id = channel + "_" + uid, t = now(); c = saveChat(id, { channel, uid, name: name || (channel === "fb" ? "Khách Facebook" : "Khách Zalo"), phone: "", status: "wait", unread: true, createdAt: t, updatedAt: t, consent: false, staff: s().a_assign && isOpenAt(t) ? pickStaff() : "", source: channel === "fb" ? "Facebook" + (pageName ? " · " + pageName : "") : "Zalo", ...(pageId ? { pageId } : {}), messages: [] }) }
     return c
   }
 
