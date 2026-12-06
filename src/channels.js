@@ -22,11 +22,15 @@ export async function fbVerifyToken(env) {
 // Nhiều Fanpage: FB_PAGE_TOKEN, FB_PAGE_TOKEN_2, FB_PAGE_TOKEN_3... Mỗi tin nhắn đến mang mã Fanpage (entry.id), gửi lại bằng đúng mã của Fanpage đó.
 const fbTokens = env => Object.keys(env).filter(k => /^FB_PAGE_TOKEN(_\d+)?$/.test(k)).sort((a, b) => (+a.split("_")[3] || 1) - (+b.split("_")[3] || 1)).map(k => env[k]).filter(Boolean);
 let pageCache = null;
+export const fbDiag = { tokenErr: "" };
 export async function fbPages(env) {
   if (pageCache) return pageCache;
-  const m = {};
+  const m = {}; fbDiag.tokenErr = "";
   for (const t of fbTokens(env)) {
-    try { const j = await (await fetch(`${GRAPH}/me?fields=id,name&access_token=${encodeURIComponent(t)}`)).json(); if (j.id) m[j.id] = { token: t, name: j.name || "" } } catch (e) {}
+    try {
+      const j = await (await fetch(`${GRAPH}/me?fields=id,name&access_token=${encodeURIComponent(t)}`)).json();
+      if (j.id) m[j.id] = { token: t, name: j.name || "" }; else fbDiag.tokenErr = (j.error && j.error.message) || "Mã Fanpage không dùng được";
+    } catch (e) { fbDiag.tokenErr = "Không gọi được Facebook" }
   }
   if (Object.keys(m).length === fbTokens(env).length) pageCache = m;
   return m;
