@@ -20,28 +20,43 @@ export async function fbVerifyToken(env) {
   return key !== "|" ? "pk5s-" + (await hmacHex(key, "fb-verify")).slice(0, 20) : "";
 }
 // Nhiều Fanpage: FB_PAGE_TOKEN, FB_PAGE_TOKEN_2, FB_PAGE_TOKEN_3... Mỗi tin nhắn đến mang mã Fanpage (entry.id), gửi lại bằng đúng mã của Fanpage đó.
-const fbTokens = env => Object.keys(env).filter(k => /^FB_PAGE_TOKEN(_\d+)?$/.test(k)).sort((a, b) => (+a.split("_")[3] || 1) - (+b.split("_")[3] || 1)).map(k => env[k]).filter(Boolean);
+const fbKeys = env => Object.keys(env).filter(k => /^FB_PAGE_TOKEN(_\d+)?$/.test(k) && env[k]).sort((a, b) => (+a.split("_")[3] || 1) - (+b.split("_")[3] || 1));
+const fbTokens = env => fbKeys(env).map(k => env[k]);
+// Fanpage nào dùng mã nào: học từ lần gọi thành công (mã người gửi PSID chỉ dùng được với mã của đúng Fanpage), lưu tên biến (không lưu mã) vào secret/fbmap.
+let pageMap = null;
+async function loadMap(env) {
+  if (pageMap) return pageMap;
+  pageMap = {};
+  try { const d = await getDoc(env.DB, "secret", "fbmap"); if (d) for (const [k, v] of Object.entries(d)) if (/^\d+$/.test(k)) pageMap[k] = v } catch (e) {}
+  return pageMap;
+}
+async function remember(env, page, key) {
+  if (!page) return; const m = await loadMap(env); if (m[page] === key) return;
+  m[page] = key; await writeDocs(env.DB, [["secret", "fbmap", { [page]: key }]]).catch(() => {});
+}
+async function fbCandidates(env, page) {
+  const keys = fbKeys(env); if (keys.length <= 1 || !page) return keys;
+  const k = (await loadMap(env))[page];
+  return k && keys.includes(k) ? [k, ...keys.filter(x => x !== k)] : keys;
+}
 let pageCache = null;
 export const fbDiag = { tokenErr: "" };
+// Tên các Fanpage để hiện ở trang Cài đặt (cần quyền đọc Trang; thiếu quyền thì bỏ qua, nhận và gửi tin vẫn chạy).
 export async function fbPages(env) {
   if (pageCache) return pageCache;
-  const m = {}; fbDiag.tokenErr = "";
-  for (const t of fbTokens(env)) {
+  const m = {}; fbDiag.tokenErr = ""; let ok = 0;
+  for (const key of fbKeys(env)) {
     try {
-      const j = await (await fetch(`${GRAPH}/me?fields=id,name&access_token=${encodeURIComponent(t)}`)).json();
-      if (j.id) m[j.id] = { token: t, name: j.name || "" }; else fbDiag.tokenErr = (j.error && j.error.message) || "Mã Fanpage không dùng được";
+      const j = await (await fetch(`${GRAPH}/me?fields=id,name&access_token=${encodeURIComponent(env[key])}`)).json();
+      if (j.id) { ok++; m[j.id] = { name: j.name || "" }; await remember(env, j.id, key) }
+      else fbDiag.tokenErr = (j.error && j.error.message) || "Mã Fanpage không dùng được";
     } catch (e) { fbDiag.tokenErr = "Không gọi được Facebook" }
   }
-  if (Object.keys(m).length === fbTokens(env).length) pageCache = m;
+  if (ok === fbKeys(env).length) pageCache = m;
   return m;
 }
-async function fbToken(env, page) {
-  const toks = fbTokens(env);
-  if (toks.length <= 1 || !page) return toks[0] || "";
-  const m = await fbPages(env); return (m[page] && m[page].token) || toks[0];
-}
 export async function fbPageName(env, page) {
-  if (!page || fbTokens(env).length <= 1) return "";
+  if (!page || fbKeys(env).length <= 1) return "";
   const m = await fbPages(env); return (m[page] && m[page].name) || "";
 }
 export async function fbVerify(url, env) {
@@ -64,19 +79,30 @@ export async function fbParse(req, env, raw) {
   return out;
 }
 export async function fbName(env, uid, page) {
-  const tk = await fbToken(env, page); if (!tk) return "";
-  try { const r = await fetch(`${GRAPH}/${uid}?fields=first_name,last_name&access_token=${encodeURIComponent(tk)}`); const j = await r.json(); return [j.last_name, j.first_name].filter(Boolean).join(" ") } catch (e) { return "" }
+  for (const key of await fbCandidates(env, page)) {
+    try {
+      const j = await (await fetch(`${GRAPH}/${uid}?fields=first_name,last_name&access_token=${encodeURIComponent(env[key])}`)).json();
+      if (j.error) continue;
+      await remember(env, page, key);
+      return [j.last_name, j.first_name].filter(Boolean).join(" ");
+    } catch (e) {}
+  }
+  return "";
 }
 async function fbSend(env, uid, text, page) {
-  const tk = await fbToken(env, page); if (!tk) return "Chưa cài FB_PAGE_TOKEN";
-  const r = await fetch(GRAPH + "/me/messages?access_token=" + encodeURIComponent(tk), {
-    method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ recipient: { id: uid }, messaging_type: "RESPONSE", message: { text: text.slice(0, 1990) } })
-  });
-  if (r.ok) return "";
-  const j = await r.json().catch(() => ({}));
-  const code = j.error && j.error.code;
-  return code === 10 || (j.error && j.error.error_subcode === 2018278) ? "Facebook chặn vì khách nhắn đã quá 24 giờ" : "Facebook báo lỗi: " + ((j.error && j.error.message) || r.status);
+  const keys = await fbCandidates(env, page); if (!keys.length) return "Chưa cài FB_PAGE_TOKEN";
+  let err = "";
+  for (const key of keys) {
+    const r = await fetch(GRAPH + "/me/messages?access_token=" + encodeURIComponent(env[key]), {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ recipient: { id: uid }, messaging_type: "RESPONSE", message: { text: text.slice(0, 1990) } })
+    });
+    if (r.ok) { await remember(env, page, key); return "" }
+    const j = await r.json().catch(() => ({}));
+    if ((j.error && j.error.code) === 10 || (j.error && j.error.error_subcode === 2018278)) return "Facebook chặn vì khách nhắn đã quá 24 giờ";
+    err = "Facebook báo lỗi: " + ((j.error && j.error.message) || r.status);
+  }
+  return err;
 }
 
 /* ---------- Zalo OA ---------- */
