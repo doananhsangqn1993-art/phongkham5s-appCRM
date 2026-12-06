@@ -7,7 +7,7 @@
 import { ensureSchema, getDoc, query, writeDocs, deleteDoc, loadState, persist } from "./store.js";
 import { makeEngine, DAY, fmtDay } from "./engine.js";
 import { DEF, DEFAULT_SCRIPTS } from "./defaults.js";
-import { fbVerify, fbVerifyToken, fbPages, fbPageName, fbParse, fbName, zaloParse, zaloName, deliver } from "./channels.js";
+import { fbDiag, fbVerify, fbVerifyToken, fbPages, fbPageName, fbParse, fbName, zaloParse, zaloName, deliver } from "./channels.js";
 
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-methods": "GET,POST,PUT,DELETE,OPTIONS", "access-control-allow-headers": "content-type,authorization", "access-control-max-age": "86400" };
 const json = (o, status = 200, extra = {}) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...extra } });
@@ -117,8 +117,11 @@ async function handleWebhook(req, env, ctx, url, channel) {
   if (req.method === "GET") return channel === "fb" ? fbVerify(url, env) : new Response("ok");
   const raw = await req.text();
   const items = channel === "fb" ? await fbParse(req, env, raw) : await zaloParse(req, env, raw);
-  if (items === null) return new Response("bad signature", { status: 401 });
-  ctx.waitUntil((async () => {
+  // Ghi lại lần nhận gần nhất để quản lý xem ở trang Cài đặt khi tin không vào hộp thư.
+  const diag = r => writeDocs(env.DB, [["secret", channel + "diag", { at: Date.now(), r }]]).catch(() => {});
+  if (items === null) { console.log(channel, "webhook: sai chữ ký"); await diag(channel === "fb" ? "Sai chữ ký: FB_APP_SECRET không khớp với app Facebook" : "Sai chữ ký Zalo"); return new Response("bad signature", { status: 401 }) }
+  console.log(channel, "webhook:", items.length, "tin");
+  ctx.waitUntil((async () => { try {
     for (const it of items) {
       const id = channel + "_" + it.uid; const existing = await getDoc(env.DB, "chats", id);
       const name = existing ? "" : channel === "fb" ? await fbName(env, it.uid, it.page) : await zaloName(env, it.uid);
@@ -127,7 +130,8 @@ async function handleWebhook(req, env, ctx, url, channel) {
       const E = makeEngine(S); const c = E.channelChat(channel, it.uid, name, it.page, pageName); E.inbound(c.id, it.text);
       await persist(env.DB, E); if (E.outbox.length) await deliver(env, E.outbox);
     }
-  })());
+    await diag(items.length ? "Nhận " + items.length + " tin, đã đưa vào hộp thư" : "Nhận sự kiện không có tin nhắn (đã xem, đã gửi...)");
+  } catch (e) { console.log(channel, "webhook lỗi:", e && e.message); await diag("Lỗi khi xử lý tin: " + (e && e.message)) } })());
   return new Response("ok");
 }
 
@@ -144,7 +148,7 @@ async function handleApi(req, env, ctx, url) {
   }
   const role = await auth(req, env);
   if (!role) return json({ error: "auth" }, 401);
-  if (p === "/api/status") return json({ fb: !!env.FB_PAGE_TOKEN, fbSecret: !!env.FB_APP_SECRET, fbVerify: role === "quan-ly" ? await fbVerifyToken(env) : "", fbPages: env.FB_PAGE_TOKEN ? Object.values(await fbPages(env)).map(x => x.name) : [], zalo: !!(env.ZALO_APP_ID && env.ZALO_APP_SECRET && env.ZALO_REFRESH_TOKEN), role });
+  if (p === "/api/status") return json({ fb: !!env.FB_PAGE_TOKEN, fbSecret: !!env.FB_APP_SECRET, fbVerify: role === "quan-ly" ? await fbVerifyToken(env) : "", fbPages: env.FB_PAGE_TOKEN ? Object.values(await fbPages(env)).map(x => x.name) : [], fbTokenErr: role === "quan-ly" ? fbDiag.tokenErr : "", fbLast: role === "quan-ly" ? await getDoc(db, "secret", "fbdiag") : null, zalo: !!(env.ZALO_APP_ID && env.ZALO_APP_SECRET && env.ZALO_REFRESH_TOKEN), role });
   if (p === "/api/sync") {
     const since = +url.searchParams.get("since") || 0;
     const rows = since ? (await db.prepare("SELECT coll, id, data, deleted, updated FROM docs WHERE updated > ? AND coll != 'secret' ORDER BY updated LIMIT 2000").bind(since - 1500).all()).results
