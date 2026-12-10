@@ -7,7 +7,7 @@
 import { ensureSchema, getDoc, query, writeDocs, deleteDoc, loadState, persist } from "./store.js";
 import { makeEngine, DAY, fmtDay } from "./engine.js";
 import { DEF, DEFAULT_SCRIPTS } from "./defaults.js";
-import { fbDiag, fbVerify, fbVerifyToken, fbPages, fbPageName, fbParse, fbName, zaloParse, zaloName, deliver } from "./channels.js";
+import { fbDiag, fbVerify, fbVerifyToken, fbPages, fbPageName, fbParse, fbName, zaloParse, zaloName, znsSend, deliver } from "./channels.js";
 
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-methods": "GET,POST,PUT,DELETE,OPTIONS", "access-control-allow-headers": "content-type,authorization", "access-control-max-age": "86400" };
 const json = (o, status = 200, extra = {}) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...extra } });
@@ -148,7 +148,15 @@ async function handleApi(req, env, ctx, url) {
   }
   const role = await auth(req, env);
   if (!role) return json({ error: "auth" }, 401);
-  if (p === "/api/status") return json({ fb: !!env.FB_PAGE_TOKEN, fbSecret: !!env.FB_APP_SECRET, fbVerify: role === "quan-ly" ? await fbVerifyToken(env) : "", fbPages: env.FB_PAGE_TOKEN ? Object.values(await fbPages(env)).map(x => x.name) : [], fbTokenErr: role === "quan-ly" ? fbDiag.tokenErr : "", fbLast: role === "quan-ly" ? await getDoc(db, "secret", "fbdiag") : null, zalo: !!(env.ZALO_APP_ID && env.ZALO_APP_SECRET && env.ZALO_REFRESH_TOKEN), role });
+  if (p === "/api/status") return json({ fb: !!env.FB_PAGE_TOKEN, fbSecret: !!env.FB_APP_SECRET, fbVerify: role === "quan-ly" ? await fbVerifyToken(env) : "", fbPages: env.FB_PAGE_TOKEN ? Object.values(await fbPages(env)).map(x => x.name) : [], fbTokenErr: role === "quan-ly" ? fbDiag.tokenErr : "", fbLast: role === "quan-ly" ? await getDoc(db, "secret", "fbdiag") : null, zalo: !!(env.ZALO_APP_ID && env.ZALO_APP_SECRET && env.ZALO_REFRESH_TOKEN), zaloSecret: !!env.ZALO_OA_SECRET, role });
+  // Gửi thử tin ZNS ở chế độ development (không tính phí; chỉ tới số của quản trị viên OA/ứng dụng Zalo)
+  if (p === "/api/zns-test" && req.method === "POST") {
+    if (role !== "quan-ly") return json({ error: "Chỉ quản lý được gửi thử" }, 403);
+    const b = await req.json().catch(() => ({})), d = String(b.phone || "").replace(/\D/g, ""), ph = d.startsWith("84") ? d : d.startsWith("0") ? "84" + d.slice(1) : "";
+    if (!/^84\d{9}$/.test(ph) || !/^\d+$/.test(String(b.tpl || "").trim())) return json({ error: "Cần số điện thoại và mã mẫu ZNS (chỉ gồm số)" }, 400);
+    const err = await znsSend(env, ph, String(b.tpl).trim(), { ten_khach: "Quý khách", thoi_gian: "16:30 Thứ 2, 15/12" }, "test-" + Date.now(), true);
+    return json(err ? { error: err } : { ok: true });
+  }
   if (p === "/api/sync") {
     const since = +url.searchParams.get("since") || 0;
     const rows = since ? (await db.prepare("SELECT coll, id, data, deleted, updated FROM docs WHERE updated > ? AND coll != 'secret' ORDER BY updated LIMIT 2000").bind(since - 1500).all()).results

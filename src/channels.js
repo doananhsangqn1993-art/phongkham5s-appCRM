@@ -150,14 +150,29 @@ async function zaloSend(env, uid, text, retry) {
   return "Zalo báo lỗi: " + (j.message || j.error);
 }
 
+// Zalo ZNS (nay gọi là ZBS): tin mẫu gửi theo số điện thoại, dùng chung access token của OA. phone dạng 84xxxxxxxxx.
+// test = true gửi ở chế độ thử (mode development): không tính phí, chỉ tới số của quản trị viên OA/ứng dụng.
+export async function znsSend(env, phone, tpl, data, track, test, retry) {
+  const tk = await zaloToken(env, retry); if (!tk) return "Chưa cài Zalo OA (ZALO_APP_ID, ZALO_APP_SECRET, ZALO_REFRESH_TOKEN)";
+  const body = { phone, template_id: String(tpl), template_data: Object.fromEntries(Object.entries(data || {}).map(([k, v]) => [k, String(v)])), tracking_id: String(track || Date.now()).slice(0, 48) };
+  if (test) body.mode = "development";
+  const r = await fetch("https://business.openapi.zalo.me/message/template", { method: "POST", headers: { "content-type": "application/json", access_token: tk }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (j.error === 0) return "";
+  if (!retry && (j.error === -216 || j.error === -124)) return znsSend(env, phone, tpl, data, track, test, true);
+  return "Zalo ZNS báo lỗi " + (j.error != null ? j.error + ": " : "") + (j.message || r.status);
+}
+
 // Gửi các tin trong hàng chờ; lỗi được ghi vào cuộc chat dưới dạng tin hệ thống để nhân viên biết mà gọi.
 export async function deliver(env, outbox) {
   const fails = [];
   for (const o of outbox) {
-    if (!o.uid) continue;
+    if (!o.uid && o.channel !== "zns") continue;
     let err = "";
-    try { err = o.channel === "fb" ? await fbSend(env, o.uid, o.text, o.page) : o.channel === "zalo" ? await zaloSend(env, o.uid, o.text) : "" } catch (e) { err = "Lỗi mạng khi gửi" }
-    if (err) fails.push({ chatId: o.chatId, err });
+    try { err = o.channel === "zns" ? await znsSend(env, o.phone, o.tpl, o.data, o.track) : o.channel === "fb" ? await fbSend(env, o.uid, o.text, o.page) : o.channel === "zalo" ? await zaloSend(env, o.uid, o.text) : "" } catch (e) { err = "Lỗi mạng khi gửi" }
+    if (err && o.channel === "zns") err += ". Cần gọi điện nhắc lịch";
+    if (err && o.chatId) fails.push({ chatId: o.chatId, err });
+    else if (err) console.log("deliver", o.channel, err);
   }
   if (fails.length) {
     const at = Date.now();

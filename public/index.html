@@ -100,8 +100,14 @@
       const box = document.getElementById("chan-status"); if (!box) return;
       box.innerHTML = row("ch-web", "Web", "Khung chat trên website", true, "Địa chỉ webhook và mã nhúng ở bên dưới. Bấm \"Thử khung chat\" ở thanh trên để thử.")
         + row("ch-fb", "FB", "Facebook Messenger", st.fb, "Callback URL: <code>" + o + "/webhook/fb</code>" + (st.fbVerify ? " · Verify token: <code>" + st.fbVerify.replace(/[<>&"]/g, "") + "</code>" : "") + (st.fbPages && st.fbPages.length ? " · Fanpage: " + st.fbPages.map(n => String(n).replace(/[<>&"]/g, "")).join(", ") : "") + (st.fbTokenErr ? " · <b>Mã Fanpage lỗi:</b> " + String(st.fbTokenErr).replace(/[<>&"]/g, "") : "") + (st.fbLast ? " · Lần nhận gần nhất " + new Date(st.fbLast.at).toLocaleString("vi-VN") + ": " + String(st.fbLast.r).replace(/[<>&"]/g, "") : "") + (st.fb ? (st.fbSecret ? "" : " · Nên thêm FB_APP_SECRET để kiểm tra chữ ký.") : " · Còn thiếu Secret FB_PAGE_TOKEN trong Cloudflare."))
-        + row("ch-zalo", "Zalo", "Zalo Official Account", st.zalo, "Webhook: " + o + "/webhook/zalo · Cần ZALO_APP_ID, ZALO_APP_SECRET, ZALO_REFRESH_TOKEN.");
+        + row("ch-zalo", "Zalo", "Zalo Official Account", st.zalo, "Webhook: <code>" + o + "/webhook/zalo</code> · Xác thực tên miền: <code>" + o + "</code>" + (st.zalo ? (st.zaloSecret ? "" : " · Nên thêm ZALO_OA_SECRET để kiểm tra chữ ký.") : " · Cần ZALO_APP_ID, ZALO_APP_SECRET, ZALO_REFRESH_TOKEN, ZALO_OA_SECRET.") + " · Nhắc lịch ZNS: Tự động hoá, mục 2.");
     }).catch(() => {});
+    const zb = document.getElementById("zns_test_btn");
+    if (zb) zb.addEventListener("click", () => {
+      const out = document.getElementById("zns_test_res"); out.textContent = "Đang gửi thử…";
+      api("/api/zns-test", { method: "POST", body: JSON.stringify({ phone: document.getElementById("zns_test_phone").value, tpl: document.getElementById("zns_tpl").value }) })
+        .then(r => { out.textContent = r && r.ok ? "Đã gửi thử. Kiểm tra Zalo của số vừa nhập." : "Chưa gửi được: " + ((r && r.error) || "lỗi") }).catch(e => { out.textContent = "Chưa gửi được: " + ((e && (e.code || e.message)) || "lỗi") });
+    });
   });
 })();
 </script>
@@ -784,6 +790,12 @@ section[data-pane]>.sec-head h2,section[data-pane] h2:first-child{padding-left:1
             <div class="f"><label for="a_r2">Nhắc lần 2 trước</label><select id="a_r2" data-set="a_r2" data-num="1"><option value="120">2 giờ</option><option value="60">1 giờ</option><option value="0">Không nhắc lần 2</option></select></div></div>
             <div class="f"><label for="a_callH">Báo gọi điện nếu khách không trả lời sau (giờ)</label><input id="a_callH" type="number" min="1" data-set="a_callH" data-num="1"></div>
             <label class="chk"><input type="checkbox" data-set="a_waitlist" id="a_waitlist"> Có người huỷ thì tự mời người trong danh sách chờ</label>
+            <label class="chk"><input type="checkbox" data-set="zns_on" id="zns_on"> Khách đặt qua trang web hoặc điện thoại (không có kênh chat): nhắc lịch bằng tin Zalo ZNS gửi tới số điện thoại</label>
+            <div class="sub">Cần Zalo OA đã nối (mục Cài đặt &gt; Kênh kết nối) và một mẫu tin ZNS được Zalo duyệt, có 2 tham số <code>ten_khach</code> và <code>thoi_gian</code>, không ghi tên bệnh. Zalo tính phí mỗi tin và chỉ gửi từ 6:00 đến 22:00; tin đến hạn ban đêm sẽ gửi lúc 6:00. Chỉ nhắc lần 1. Gửi lỗi thì cuộc chat ghi "cần gọi điện".</div>
+            <div class="inl"><div class="f"><label for="zns_tpl">Mã mẫu tin ZNS (Template ID)</label><input id="zns_tpl" data-set="zns_tpl" inputmode="numeric" placeholder="ví dụ 512345"></div>
+            <div class="f"><label for="zns_test_phone">Gửi thử tới số (chế độ thử, không tính phí)</label><input id="zns_test_phone" type="tel" placeholder="Số Zalo của quản trị viên OA"></div>
+            <div class="f"><label>&nbsp;</label><button type="button" class="btn sm" id="zns_test_btn">Gửi thử</button></div></div>
+            <div class="sub" id="zns_test_res" role="status"></div>
             <div class="stat" id="st-remind"></div></div>
           <div class="auto-card"><h3>3. Trợ lý trả lời tự động</h3>
             <div class="f"><label for="a_bot">Khi nào trả lời</label><select id="a_bot" data-set="a_bot"><option value="ngoai-gio">Chỉ ngoài giờ làm việc</option><option value="luon">Luôn trả lời câu hỏi thường gặp</option><option value="tat">Tắt</option></select></div>
@@ -1207,7 +1219,7 @@ let apptFilt="sap",editingAppt=null,confirmCamp=null,editingCamp=null;
 function apptRowV1(a,showPreview){
   const id=esc(a.id);
   const typ=a.type==="tai-kham"?'<span class="pill p-open">Tái khám</span>':'<span class="pill p-pub">Lịch hẹn</span>';
-  const st=a.status==="done"?'<span class="pill p-done">Đã đến</span>':a.status==="vang"?'<span class="pill p-wait">Không đến</span>':a.status==="huy"?'<span class="pill p-done">Huỷ</span>':(a.time<Date.now()?'<span class="pill p-wait">Quá giờ</span>':"")+(a.confirm==="ok"?' <span class="pill p-pub">Đã xác nhận</span>':a.confirm==="cho"?' <span class="pill p-wait">Chờ xác nhận</span>':"")+(a.source==="chat"?' <span class="sub">khách tự đặt</span>':"");
+  const st=a.status==="done"?'<span class="pill p-done">Đã đến</span>':a.status==="vang"?'<span class="pill p-wait">Không đến</span>':a.status==="huy"?'<span class="pill p-done">Huỷ</span>':(a.time<Date.now()?'<span class="pill p-wait">Quá giờ</span>':"")+(a.confirm==="ok"?' <span class="pill p-pub">Đã xác nhận</span>':a.confirm==="cho"?' <span class="pill p-wait">Chờ xác nhận</span>':"")+(a.source==="chat"?' <span class="sub">khách tự đặt</span>':"")+(a.nguon?' <span class="sub">nguồn: '+esc(a.nguon)+'</span>':"");
   const rem=a.status!=="sap"?(a.remindedAt?"Đã nhắc":""):a.remindMin>0?(a.remindedAt?"Đã nhắc lúc "+fmt(a.remindedAt)+(a.remindVia?" qua "+esc(a.remindVia):""):"Sẽ nhắc lúc "+fmt(remindAt(a))):"Không nhắc";
   let act="";
   if(a.status==="sap"){if(a.remindMin>0&&!a.remindedAt)act+=`<button class="btn sm pri" data-remind="${id}">Gửi nhắc</button>`;act+=`<button class="btn sm" data-adone="${id}">Khách đã đến</button><button class="btn sm" data-avang="${id}">Không đến</button><button class="btn sm" data-ahuy="${id}">Huỷ lịch</button>`;if(a.confirm==="cho")act+=`<button class="btn sm" data-aok="${id}">Đã gọi, khách xác nhận</button>`}

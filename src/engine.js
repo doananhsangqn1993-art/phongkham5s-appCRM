@@ -246,7 +246,23 @@ export function makeEngine(S, opts = {}) {
   const remindAt = a => a.time - (a.remindMin || 0) * 60000;
   const isDue = a => a.status === "sap" && a.remindMin > 0 && !a.remindedAt && now() >= remindAt(a) && now() < a.time;
   const canMsg = a => { const c = a.chatId && chat(a.chatId); return !!c && c.channel !== "phone" };
+  // Khách không có kênh chat (đặt qua trang web, gọi điện) nhưng có số điện thoại: nhắc bằng Zalo ZNS (tin mẫu đã được Zalo duyệt, tính phí theo tin).
+  // Mẫu tin có 2 tham số: ten_khach, thoi_gian. Không ghi tên bệnh hay dịch vụ. Zalo chỉ cho gửi từ 6:00 đến 22:00.
+  const znsPhone = p => { const d = normPhone(p); return /^0\d{9}$/.test(d) ? "84" + d.slice(1) : "" };
+  const znsReady = a => !!(s().zns_on && String(s().zns_tpl || "").trim() && znsPhone(a.phone || (chat(a.chatId) || {}).phone));
+  const znsHours = () => { const m = vnParts(now()).min; return m >= 6 * 60 && m < 22 * 60 };
+  function sendZns(a) {
+    const phone = znsPhone(a.phone || (chat(a.chatId) || {}).phone);
+    outbox.push({ chatId: a.chatId || "", channel: "zns", phone, tpl: String(s().zns_tpl).trim(), data: { ten_khach: a.name && a.name !== "Khách" ? String(a.name).slice(0, 30) : "Quý khách", thoi_gian: fmtFull(a.time) }, track: a.id });
+    if (a.chatId && chat(a.chatId)) pushMsgs(a.chatId, [{ from: "sys", text: "Đã gửi tin nhắc lịch Zalo ZNS tới số " + a.phone + " (lịch " + fmtFull(a.time) + ")" }]);
+  }
   function sendRemind(a) {
+    if (!canMsg(a) && znsReady(a)) {
+      if (!znsHours()) return; // chờ đến 6:00 sáng rồi gửi
+      sendZns(a);
+      saveDoc("appts", a.id, { remindedAt: now(), remindVia: "Zalo ZNS", confirm: a.confirm || "cho" });
+      logAuto("Tự gửi nhắc lịch Zalo ZNS cho " + a.name + " (" + fmtFull(a.time) + ")"); return
+    }
     const ok = canMsg(a) && pushNv(a.chatId, fillTpl(a.type === "tai-kham" ? s().ftpl : s().rtpl, a), "Nhắc lịch", { apptId: a.id, actions: ["ok", "doi"] });
     saveDoc("appts", a.id, { remindedAt: now(), remindVia: ok ? (chat(a.chatId).channel || "web") : "gọi điện", confirm: ok ? "cho" : (a.confirm || "cho") });
     logAuto("Tự gửi nhắc lịch cho " + a.name + " (" + fmtFull(a.time) + ")" + (ok ? "" : ", không có kênh nhắn tin, cần gọi điện"))
@@ -347,18 +363,19 @@ export function makeEngine(S, opts = {}) {
     const svc = String(d.dich_vu || "").slice(0, 80) || "Khám";
     const doc = freeDoctor("", t, "", null); if (doc === null) return { ok: false, error: "taken" };
     const name = String(d.ten_goi || "").slice(0, 60) || "Khách";
-    const c = findOrCreateChat(phone, name, { source: "Trang đặt lịch" });
+    const nguon = String(d.nguon || "").replace(/[<>]/g, "").trim().slice(0, 80);
+    const c = findOrCreateChat(phone, name, { source: "Trang đặt lịch" + (nguon ? " · " + nguon : "") });
     const note = [d.goi ? "Gói: " + String(d.goi).slice(0, 80) : "", "Tin nhắn không ghi tên bệnh: " + (d.tin_nhan_kin || "Có")].filter(Boolean).join(" · ");
     const id = genId();
-    saveDoc("appts", id, { chatId: c.id, name, phone, channel: c.channel || "phone", type: "hen", time: t, svc, doctor: doc || "", remindMin: t - now() > DAY ? (+s().a_r1 || 1440) : 60, note, status: "sap", confirm: "cho", remindedAt: null, remindVia: "", source: "web", createdAt: now() });
-    pushMsgs(c.id, [{ from: "sys", text: "Đặt lịch qua website: " + svc + " lúc " + fmtFull(t) + (note ? " (" + note + ")" : "") }]);
+    saveDoc("appts", id, { chatId: c.id, name, phone, channel: c.channel || "phone", type: "hen", time: t, svc, doctor: doc || "", remindMin: t - now() > DAY ? (+s().a_r1 || 1440) : 60, note, status: "sap", confirm: "cho", remindedAt: null, remindVia: "", source: "web", ...(nguon ? { nguon } : {}), createdAt: now() });
+    pushMsgs(c.id, [{ from: "sys", text: "Đặt lịch qua website: " + svc + " lúc " + fmtFull(t) + (note ? " (" + note + ")" : "") + (nguon ? " · Nguồn: " + nguon : "") }]);
     saveChat(c.id, { unread: true, followAt: now(), followDone: false, followAuto: false, followNote: "Gọi xác nhận lịch đặt từ website " + fmtFull(t) });
     logAuto(name + " đặt lịch qua website lúc " + fmtFull(t)); return { ok: true }
   }
   function siteQuestion(d) {
     const q = String(d.cau_hoi || "").trim().slice(0, 1500); if (!q) return { ok: false, error: "empty" };
     const zalo = String(d.zalo || "").replace(/[^\d+]/g, "").slice(0, 15), t = now(), id = genId();
-    saveChat(id, { channel: "phone", name: "Câu hỏi ẩn danh", phone: zalo, source: "Hỏi đáp website" + (d.chuyen_khoa ? " · " + String(d.chuyen_khoa).slice(0, 60) : ""), status: "wait", unread: true, createdAt: t, updatedAt: t, consent: false, alert: zalo ? "Trả lời qua Zalo " + zalo : "Câu hỏi ẩn danh", messages: [{ from: "khach", text: q, at: t }] });
+    saveChat(id, { channel: "phone", name: "Câu hỏi ẩn danh", phone: zalo, source: "Hỏi đáp website" + (d.chuyen_khoa ? " · " + String(d.chuyen_khoa).slice(0, 60) : "") + (d.nguon ? " · " + String(d.nguon).replace(/[<>]/g, "").trim().slice(0, 80) : ""), status: "wait", unread: true, createdAt: t, updatedAt: t, consent: false, alert: zalo ? "Trả lời qua Zalo " + zalo : "Câu hỏi ẩn danh", messages: [{ from: "khach", text: q, at: t }] });
     logAuto("Câu hỏi ẩn danh mới từ website"); return { ok: true }
   }
 

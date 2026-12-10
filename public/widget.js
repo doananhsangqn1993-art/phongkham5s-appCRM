@@ -20,6 +20,8 @@
     if (q.get("utm_source")) return [q.get("utm_source"), q.get("utm_campaign")].filter(Boolean).join(" / ");
     if (q.get("fbclid")) return "Quảng cáo Facebook"; if (q.get("gclid")) return "Quảng cáo Google";
     try { var r = document.referrer && new URL(document.referrer).hostname; if (r && r !== location.hostname) return /google/.test(r) ? "Google" : /facebook|fb\./.test(r) ? "Facebook" : /zalo/.test(r) ? "Zalo" : r } catch (e) {}
+    // Nguồn lúc khách mới vào website (website tietnieu5s.com lưu trong 30 ngày), khi khách mở chat ở trang thứ hai trở đi
+    try { var k = JSON.parse(localStorage.getItem("pk5_nguon") || "null"); if (k && k.v && Date.now() - k.at < 30 * 864e5) return String(k.v).slice(0, 80) } catch (e) {}
     return "Website";
   }
 

@@ -22,7 +22,7 @@ export const DEF = {
   a_winbackMsg: "Dạ lâu rồi chưa gặp {ten}. Nếu cần kiểm tra lại sức khoẻ, anh/chị nhắn em để giữ lịch khám nhé.",
   a_bday: false, a_bdayMsg: "Chúc mừng sinh nhật {ten}! Phòng khám 5S chúc anh/chị luôn khoẻ ạ.",
   a_expiry: true, a_expiryDays: 3, a_vipMin: 5,
-  a_r1: 1440, a_r2: 120, a_waitlist: true, a_survey: true, a_needConsent: true,
+  a_r1: 1440, a_r2: 120, zns_on: false, zns_tpl: "", a_waitlist: true, a_survey: true, a_needConsent: true,
   sla1: 3, sla2: 10, a_hold: true, sound: true,
   holdMsg: "Dạ em đã nhận được tin của {ten} rồi ạ. Nhân viên đang hỗ trợ khách trước, anh/chị chờ em 1-2 phút, em trả lời mình ngay nhé.",
   a_nudge: true, nudge1H: 2, nudge2H: 24,
