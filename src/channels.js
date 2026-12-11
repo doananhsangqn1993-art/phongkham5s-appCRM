@@ -131,9 +131,44 @@ async function zaloToken(env, force) {
     body: new URLSearchParams({ refresh_token: refresh, app_id: env.ZALO_APP_ID, grant_type: "refresh_token" })
   });
   const j = await r.json().catch(() => ({}));
-  if (!j.access_token) return "";
-  await writeDocs(db, [["secret", "zalo", { access: j.access_token, refresh: j.refresh_token || refresh, exp: Date.now() + (+j.expires_in || 90000) * 1000 }]]);
+  if (!j.access_token) { await writeDocs(db, [["secret", "zalo", { err: "Không làm mới được mã Zalo: " + (j.error_description || j.error_name || j.error || r.status) + ". Bấm Kết nối Zalo OA lại.", errAt: Date.now() }]]); return "" }
+  await writeDocs(db, [["secret", "zalo", { access: j.access_token, refresh: j.refresh_token || refresh, exp: Date.now() + (+j.expires_in || 90000) * 1000, err: "" }]]);
   return j.access_token;
+}
+
+// Nút "Kết nối Zalo OA" trong Cài đặt: quản lý bấm, đăng nhập Zalo và đồng ý cấp quyền cho app; Zalo quay về /zalo/callback,
+// máy chủ đổi mã lấy refresh token và tự lưu (không cần chép mã vào Cloudflare). Dùng PKCE theo tài liệu OA API v4.
+const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const rand = n => b64u(crypto.getRandomValues(new Uint8Array(n)));
+export async function zaloStart(env, origin) {
+  if (!env.ZALO_APP_ID || !env.ZALO_APP_SECRET) return { error: "Chưa có ZALO_APP_ID và ZALO_APP_SECRET trong Cloudflare." };
+  const verifier = rand(32), state = rand(16);
+  const challenge = b64u(await crypto.subtle.digest("SHA-256", enc.encode(verifier)));
+  await writeDocs(env.DB, [["secret", "zalo_oauth", { state, verifier, at: Date.now() }]]);
+  return { url: "https://oauth.zaloapp.com/v4/oa/permission?" + new URLSearchParams({ app_id: env.ZALO_APP_ID, redirect_uri: origin + "/zalo/callback", code_challenge: challenge, state }) };
+}
+export async function zaloCallback(env, url) {
+  const page = (ok, msg) => new Response('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><body style="font:16px system-ui;padding:32px;max-width:520px;margin:auto"><h2>' + (ok ? "Đã kết nối Zalo OA" : "Chưa kết nối được Zalo") + "</h2><p>" + msg.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") + '</p><p><a href="/">Về trang quản lý</a></p>', { status: ok ? 200 : 400, headers: { "content-type": "text/html; charset=utf-8" } });
+  const o = await getDoc(env.DB, "secret", "zalo_oauth");
+  const code = url.searchParams.get("code"), state = url.searchParams.get("state") || "";
+  if (!o || !o.state || !eq(state, o.state) || Date.now() - o.at > 15 * 60000) return page(false, "Liên kết đã hết hạn. Vào Cài đặt > Kênh kết nối và bấm Kết nối Zalo OA lại.");
+  if (!code) return page(false, "Zalo không trả về mã cấp quyền (có thể bạn đã bấm Hủy).");
+  const r = await fetch("https://oauth.zaloapp.com/v4/oa/access_token", {
+    method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", secret_key: env.ZALO_APP_SECRET },
+    body: new URLSearchParams({ code, app_id: env.ZALO_APP_ID, grant_type: "authorization_code", code_verifier: o.verifier })
+  });
+  const j = await r.json().catch(() => ({}));
+  await writeDocs(env.DB, [["secret", "zalo_oauth", { state: "", verifier: "" }]]);
+  if (!j.access_token) return page(false, "Zalo báo lỗi: " + (j.error_description || j.error_name || j.error || r.status));
+  const oa = String(url.searchParams.get("oa_id") || "");
+  await writeDocs(env.DB, [["secret", "zalo", { access: j.access_token, refresh: j.refresh_token, exp: Date.now() + (+j.expires_in || 90000) * 1000, oa, connectedAt: Date.now(), err: "" }]]);
+  let name = ""; try { const g = await (await fetch("https://openapi.zalo.me/v2.0/oa/getoa", { headers: { access_token: j.access_token } })).json(); name = (g.data && g.data.name) || "" } catch (e) {}
+  if (name) await writeDocs(env.DB, [["secret", "zalo", { oaName: name }]]);
+  return page(true, "Tin nhắn gửi tới " + (name || "Zalo OA") + " sẽ về hộp thư Tư vấn của CRM.");
+}
+export async function zaloStatus(env) {
+  const d = await getDoc(env.DB, "secret", "zalo") || {};
+  return { app: !!(env.ZALO_APP_ID && env.ZALO_APP_SECRET), linked: !!(d.refresh || env.ZALO_REFRESH_TOKEN), oaName: d.oaName || "", err: d.err || "", sig: !!env.ZALO_OA_SECRET };
 }
 export async function zaloName(env, uid) {
   try { const tk = await zaloToken(env); if (!tk) return ""; const r = await fetch("https://openapi.zalo.me/v3.0/oa/user/detail?data=" + encodeURIComponent(JSON.stringify({ user_id: uid })), { headers: { access_token: tk } }); const j = await r.json(); return (j.data && j.data.display_name) || "" } catch (e) { return "" }
