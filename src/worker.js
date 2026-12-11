@@ -7,7 +7,7 @@
 import { ensureSchema, getDoc, query, writeDocs, deleteDoc, loadState, persist } from "./store.js";
 import { makeEngine, DAY, fmtDay } from "./engine.js";
 import { DEF, DEFAULT_SCRIPTS } from "./defaults.js";
-import { fbDiag, fbVerify, fbVerifyToken, fbPages, fbPageName, fbParse, fbName, zaloParse, zaloName, deliver } from "./channels.js";
+import { fbDiag, fbVerify, fbVerifyToken, fbPages, fbPageName, fbParse, fbName, zaloParse, zaloName, zaloStart, zaloCallback, zaloStatus, deliver } from "./channels.js";
 
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-methods": "GET,POST,PUT,DELETE,OPTIONS", "access-control-allow-headers": "content-type,authorization", "access-control-max-age": "86400" };
 const json = (o, status = 200, extra = {}) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...extra } });
@@ -148,7 +148,8 @@ async function handleApi(req, env, ctx, url) {
   }
   const role = await auth(req, env);
   if (!role) return json({ error: "auth" }, 401);
-  if (p === "/api/status") return json({ fb: !!env.FB_PAGE_TOKEN, fbSecret: !!env.FB_APP_SECRET, fbVerify: role === "quan-ly" ? await fbVerifyToken(env) : "", fbPages: env.FB_PAGE_TOKEN ? Object.values(await fbPages(env)).map(x => x.name) : [], fbTokenErr: role === "quan-ly" ? fbDiag.tokenErr : "", fbLast: role === "quan-ly" ? await getDoc(db, "secret", "fbdiag") : null, zalo: !!(env.ZALO_APP_ID && env.ZALO_APP_SECRET && env.ZALO_REFRESH_TOKEN), role });
+  if (p === "/api/status") return json({ fb: !!env.FB_PAGE_TOKEN, fbSecret: !!env.FB_APP_SECRET, fbVerify: role === "quan-ly" ? await fbVerifyToken(env) : "", fbPages: env.FB_PAGE_TOKEN ? Object.values(await fbPages(env)).map(x => x.name) : [], fbTokenErr: role === "quan-ly" ? fbDiag.tokenErr : "", fbLast: role === "quan-ly" ? await getDoc(db, "secret", "fbdiag") : null, zaloInfo: await zaloStatus(env), zaloLast: role === "quan-ly" ? await getDoc(db, "secret", "zalodiag") : null, role });
+  if (p === "/api/zalo/start" && req.method === "POST") return role === "quan-ly" ? json(await zaloStart(env, url.origin)) : json({ error: "Chỉ quản lý được kết nối Zalo" }, 403);
   if (p === "/api/sync") {
     const since = +url.searchParams.get("since") || 0;
     const rows = since ? (await db.prepare("SELECT coll, id, data, deleted, updated FROM docs WHERE updated > ? AND coll != 'secret' ORDER BY updated LIMIT 2000").bind(since - 1500).all()).results
@@ -198,6 +199,7 @@ export default {
       if (p === "/api/site") return await handleSite(req, env, ctx, url);
       if (p === "/webhook/fb") return await handleWebhook(req, env, ctx, url, "fb");
       if (p === "/webhook/zalo") return await handleWebhook(req, env, ctx, url, "zalo");
+      if (p === "/zalo/callback") return await zaloCallback(env, url);
       if (/^\/zalo_verifier[\w-]*\.html$/.test(p) && env.ZALO_SITE_VERIFY) return new Response(`<html><head><meta name="zalo-platform-site-verification" content="${env.ZALO_SITE_VERIFY.replace(/[^\w-]/g, "")}" /></head><body>There Is No Limit To What You Can Accomplish Using Zalo!</body></html>`, { headers: { "content-type": "text/html" } });
       if (p === "/api/health") return json({ ok: true, time: Date.now() });
       if (p === "/api/run-auto" && req.method === "POST" && await auth(req, env) === "quan-ly") return json({ ok: true, changed: await cron(env, ctx, url.searchParams.get("daily") === "1", env.ALLOW_TEST_TIME === "1" ? +req.headers.get("x-test-now") || 0 : 0) });
