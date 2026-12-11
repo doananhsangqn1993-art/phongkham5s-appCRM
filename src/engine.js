@@ -31,17 +31,18 @@ export function makeEngine(S, opts = {}) {
   S.settings = { ...DEF, ...(S.settings || {}) };
   for (const k of ["chats", "appts", "camps", "wait", "scripts", "log"]) S[k] = S[k] || [];
   const s = () => S.settings;
-  const dirty = new Map(), outbox = [];
-  const touch = (coll, id) => dirty.set(coll + "/" + id, [coll, id]);
+  // dirty: tài liệu nào đổi và những trường nào đổi (chỉ ghi các trường này); created: tài liệu mới tạo trong lượt này.
+  const dirty = new Map(), created = new Set(), outbox = [];
+  const touch = (coll, id, keys) => { const k = coll + "/" + id, e = dirty.get(k) || [coll, id, new Set()]; (keys || []).forEach(x => e[2].add(x)); dirty.set(k, e) };
   const arr = coll => ({ chats: S.chats, appts: S.appts, camps: S.camps, waitlist: S.wait, scripts: S.scripts })[coll];
 
-  function saveDoc(coll, id, data) { const a = arr(coll); let x = a.find(d => d.id === id); if (!x) { x = { id }; a.push(x) } Object.assign(x, data, { id }); touch(coll, id); return x }
+  function saveDoc(coll, id, data) { const a = arr(coll); let x = a.find(d => d.id === id); if (!x) { x = { id }; a.push(x); created.add(coll + "/" + id) } Object.assign(x, data, { id }); touch(coll, id, Object.keys(data).filter(k => k !== "id")); return x }
   const saveChat = (id, d) => saveDoc("chats", id, d);
   const chat = id => S.chats.find(c => c.id === id);
   function pushMsgs(chatId, list) {
     const c = chat(chatId); if (!c) return false; const at = now();
     const msgs = list.map((m, i) => ({ at: at + i, ...m }));
-    c.messages = [...(c.messages || []), ...msgs].slice(-300); c.updatedAt = at; touch("chats", chatId);
+    c.messages = [...(c.messages || []), ...msgs].slice(-300); c.updatedAt = at; touch("chats", chatId, ["messages", "updatedAt"]);
     msgs.forEach(m => { if (m.from === "nv" && (c.channel === "fb" || c.channel === "zalo")) outbox.push({ chatId, channel: c.channel, uid: c.uid, page: c.pageId || "", text: channelText(m) }) });
     return true
   }
@@ -371,7 +372,7 @@ export function makeEngine(S, opts = {}) {
 
   // Tin nhân viên gửi từ trang quản trị: chỉ cần chuyển ra kênh, không ghi lại.
   return {
-    S, dirty, outbox, settings: s, logAuto, saveDoc, saveChat, pushNv, chat, isOpenAt, freeSlots, services, docsFor, fmtFull,
+    S, dirty, created, outbox, settings: s, logAuto, saveDoc, saveChat, pushNv, chat, isOpenAt, freeSlots, services, docsFor, fmtFull,
     inbound, startChat, handoff, book, confirmAppt, rateAppt, gmapClick, takeOffer, declineOffer, runAuto,
     siteBusy, siteBook, siteQuestion, channelChat, channelText, matchScript, composeReply, stage
   }

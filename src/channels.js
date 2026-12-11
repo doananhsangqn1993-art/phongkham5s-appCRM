@@ -64,17 +64,22 @@ export async function fbVerify(url, env) {
   if (p.get("hub.mode") === "subscribe" && want && p.get("hub.verify_token") === want) return new Response(p.get("hub.challenge") || "");
   return new Response("forbidden", { status: 403 });
 }
-// Trả về danh sách {uid, text}
+// Trả về danh sách {uid, text, page, mid}. mid là mã tin của Facebook: Facebook có thể gửi lại cùng một tin nhiều lần, dùng mid để bỏ tin trùng.
 export async function fbParse(req, env, raw) {
   if (env.FB_APP_SECRET) {
     const sig = (req.headers.get("x-hub-signature-256") || "").replace("sha256=", "");
     if (!eq(sig, await hmacHex(env.FB_APP_SECRET, raw))) return null;
   }
-  const body = JSON.parse(raw || "{}"), out = [];
+  let body; try { body = JSON.parse(raw || "{}") } catch (e) { return [] }
+  const out = [];
   for (const e of body.entry || []) for (const m of e.messaging || []) {
-    if (!m.sender || !m.message || m.message.is_echo) continue;
+    if (!m.sender) continue;
+    const page = String(e.id || (m.recipient && m.recipient.id) || "");
+    // Khách bấm nút (Bắt đầu, menu cố định): coi như khách nhắn tiêu đề nút.
+    if (m.postback && (m.postback.title || m.postback.payload)) { out.push({ uid: String(m.sender.id), text: String(m.postback.title || m.postback.payload), page, mid: m.postback.mid || "" }); continue }
+    if (!m.message || m.message.is_echo) continue;
     const text = m.message.text || (m.message.attachments ? "[Khách gửi tệp đính kèm, mở Messenger để xem]" : "");
-    if (text) out.push({ uid: String(m.sender.id), text, page: String(e.id || (m.recipient && m.recipient.id) || "") });
+    if (text) out.push({ uid: String(m.sender.id), text, page, mid: m.message.mid || "" });
   }
   return out;
 }
@@ -92,11 +97,18 @@ export async function fbName(env, uid, page) {
 async function fbSend(env, uid, text, page) {
   const keys = await fbCandidates(env, page); if (!keys.length) return "Chưa cài FB_PAGE_TOKEN";
   let err = "";
-  for (const key of keys) {
-    const r = await fetch(GRAPH + "/me/messages?access_token=" + encodeURIComponent(env[key]), {
+  // Lỗi mạng hoặc Facebook quá tải (5xx): chờ một chút rồi gửi lại một lần.
+  const post = async key => {
+    const go = () => fetch(GRAPH + "/me/messages?access_token=" + encodeURIComponent(env[key]), {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ recipient: { id: uid }, messaging_type: "RESPONSE", message: { text: text.slice(0, 1990) } })
     });
+    try { const r = await go(); if (r.status < 500) return r } catch (e) {}
+    await new Promise(res => setTimeout(res, 800));
+    return go();
+  };
+  for (const key of keys) {
+    const r = await post(key);
     if (r.ok) { await remember(env, page, key); return "" }
     const j = await r.json().catch(() => ({}));
     if ((j.error && j.error.code) === 10 || (j.error && j.error.error_subcode === 2018278)) return "Facebook chặn vì khách nhắn đã quá 24 giờ";
@@ -114,9 +126,10 @@ export async function zaloParse(req, env, raw) {
     const want = await sha256(env.ZALO_APP_ID + raw + (body0.timestamp || "") + env.ZALO_OA_SECRET);
     if (!eq(sig, want)) return null;
   }
-  const b = JSON.parse(raw || "{}");
-  if (b.event_name === "user_send_text" && b.sender && b.message) return [{ uid: String(b.sender.id), text: String(b.message.text || "") }];
-  if (/^user_send_(image|file|sticker|gif|link|audio|video|location)$/.test(b.event_name || "") && b.sender) return [{ uid: String(b.sender.id), text: "[Khách gửi " + b.event_name.replace("user_send_", "") + ", mở Zalo OA để xem]" }];
+  let b; try { b = JSON.parse(raw || "{}") } catch (e) { return [] }
+  const mid = String((b.message && b.message.msg_id) || "");
+  if (b.event_name === "user_send_text" && b.sender && b.message) return [{ uid: String(b.sender.id), text: String(b.message.text || ""), mid }];
+  if (/^user_send_(image|file|sticker|gif|link|audio|video|location)$/.test(b.event_name || "") && b.sender) return [{ uid: String(b.sender.id), text: "[Khách gửi " + b.event_name.replace("user_send_", "") + ", mở Zalo OA để xem]", mid }];
   return [];
 }
 // Access token Zalo hết hạn sau khoảng 25 giờ; dùng refresh token để lấy mới và lưu lại (refresh token cũng đổi mỗi lần).

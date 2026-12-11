@@ -8,6 +8,7 @@ import { ensureSchema, getDoc, query, writeDocs, deleteDoc, loadState, persist }
 import { makeEngine, DAY, fmtDay } from "./engine.js";
 import { DEF, DEFAULT_SCRIPTS } from "./defaults.js";
 import { fbDiag, fbVerify, fbVerifyToken, fbPages, fbPageName, fbParse, fbName, zaloParse, zaloName, deliver } from "./channels.js";
+import { claimOnce, unclaim, lock, unlock, cleanup, retry } from "./store.js";
 
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-methods": "GET,POST,PUT,DELETE,OPTIONS", "access-control-allow-headers": "content-type,authorization", "access-control-max-age": "86400" };
 const json = (o, status = 200, extra = {}) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...extra } });
@@ -16,11 +17,13 @@ const enc = new TextEncoder();
 const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 async function sign(env, msg) { const k = await crypto.subtle.importKey("raw", enc.encode((env.SESSION_SECRET || "") + "|" + (env.ADMIN_PASSWORD || "")), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]); return b64u(await crypto.subtle.sign("HMAC", k, enc.encode(msg))) }
 const ROLE_OF = env => [["quan-ly", env.ADMIN_PASSWORD], ["le-tan", env.STAFF_PASSWORD], ["bac-si", env.DOCTOR_PASSWORD]].filter(x => x[1]);
+// So sánh không lộ thời gian (chống dò mật khẩu/chữ ký theo thời gian phản hồi).
+const safeEq = (a, b) => { a = String(a || ""); b = String(b || ""); let d = a.length ^ b.length; for (let i = 0; i < Math.max(a.length, b.length); i++) d |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0); return d === 0 };
 async function makeToken(env, role) { const exp = Date.now() + 30 * DAY, body = role + "." + exp; return body + "." + await sign(env, body) }
 async function auth(req, env) {
   const t = (req.headers.get("authorization") || "").replace(/^Bearer /, ""); const [role, exp, sig] = t.split(".");
   if (!role || !exp || !sig || +exp < Date.now()) return null;
-  return sig === await sign(env, role + "." + exp) ? role : null;
+  return safeEq(sig, await sign(env, role + "." + exp)) ? role : null;
 }
 const ADMIN_COLLS = new Set(["chats", "appts", "camps", "scripts", "waitlist", "pages", "config"]);
 const MANAGER_ONLY = (coll, id) => coll === "scripts" || coll === "pages" || coll === "camps" || (coll === "config" && id === "widget");
@@ -64,6 +67,11 @@ async function handleWidget(req, env, ctx, url) {
     return cjson({ title: w.title, color: w.color, greet: w.greet, book: !!w.a_book, askPhone: !!w.askPhone, hours: "T2–T6 " + w.open + "–" + w.close + (w.open2 ? " · T7, CN " + w.open2 + "–" + w.close2 : ""), services: E.services().map(x => x.name), doctors: E.docsFor("").map(d => ({ name: d.name })), days, zalo: w.zalo || "", review: /^https:\/\//i.test(String(w.a_review || "").trim()) ? String(w.a_review).trim() : "" });
   }
   const body = req.method === "POST" ? await req.json().catch(() => ({})) : Object.fromEntries(url.searchParams);
+  // Khung chat hỏi mỗi 3 giây "có gì mới không": chỉ đọc giờ cập nhật và mã khách, không đọc cả cuộc chat, cho nhẹ máy chủ.
+  if (p === "/w/poll" && body.v && body.chatId && body.token) {
+    const r = await retry(() => db.prepare("SELECT ts, json_extract(data, '$.token') tk FROM docs WHERE coll='chats' AND id=? AND deleted=0").bind(String(body.chatId)).first());
+    if (r && r.tk && r.tk === body.token && +body.v === (r.ts || 0)) return cjson({ same: true });
+  }
   if (p === "/w/start") {
     const { E } = await withEngine(env, ctx, { chatId: "_none_" }, E => E.startChat({ ...body, source: body.source || "Website" }));
     const c = E.S.chats[E.S.chats.length - 1];
@@ -113,6 +121,17 @@ async function handleSite(req, env, ctx, url) {
   return cjson({ ok: false, error: "bad_request" });
 }
 
+// Xử lý một tin khách gửi từ Facebook/Zalo: tạo hoặc tìm cuộc chat, trợ lý trả lời, lưu, rồi gửi trả lời ra kênh.
+async function processInbound(env, channel, it) {
+  const id = channel + "_" + it.uid; const existing = await getDoc(env.DB, "chats", id);
+  const name = existing ? "" : channel === "fb" ? await fbName(env, it.uid, it.page) : await zaloName(env, it.uid);
+  const pageName = !existing && channel === "fb" ? await fbPageName(env, it.page) : "";
+  const S = await loadState(env.DB, { chatId: id }); if (!existing) S.chats = (await query(env.DB, "SELECT id, data FROM docs WHERE coll='chats' AND deleted=0 AND ts >= ?", Date.now() - 2 * DAY));
+  const E = makeEngine(S); const c = E.channelChat(channel, it.uid, name, it.page, pageName); E.inbound(c.id, it.text);
+  await persist(env.DB, E);
+  if (E.outbox.length) await deliver(env, E.outbox).catch(e => console.log(channel, "gửi trả lời lỗi:", e && e.message));
+}
+
 async function handleWebhook(req, env, ctx, url, channel) {
   if (req.method === "GET") return channel === "fb" ? fbVerify(url, env) : new Response("ok");
   const raw = await req.text();
@@ -121,18 +140,45 @@ async function handleWebhook(req, env, ctx, url, channel) {
   const diag = r => writeDocs(env.DB, [["secret", channel + "diag", { at: Date.now(), r }]]).catch(() => {});
   if (items === null) { console.log(channel, "webhook: sai chữ ký"); await diag(channel === "fb" ? "Sai chữ ký: FB_APP_SECRET không khớp với app Facebook" : "Sai chữ ký Zalo"); return new Response("bad signature", { status: 401 }) }
   console.log(channel, "webhook:", items.length, "tin");
-  ctx.waitUntil((async () => { try {
+  ctx.waitUntil((async () => {
+    let n = 0, dup = 0, err = "";
     for (const it of items) {
-      const id = channel + "_" + it.uid; const existing = await getDoc(env.DB, "chats", id);
-      const name = existing ? "" : channel === "fb" ? await fbName(env, it.uid, it.page) : await zaloName(env, it.uid);
-      const pageName = !existing && channel === "fb" ? await fbPageName(env, it.page) : "";
-      const S = await loadState(env.DB, { chatId: id }); if (!existing) S.chats = (await query(env.DB, "SELECT id, data FROM docs WHERE coll='chats' AND deleted=0 AND ts >= ?", Date.now() - 2 * DAY));
-      const E = makeEngine(S); const c = E.channelChat(channel, it.uid, name, it.page, pageName); E.inbound(c.id, it.text);
-      await persist(env.DB, E); if (E.outbox.length) await deliver(env, E.outbox);
+      // Facebook/Zalo có thể gửi lại cùng một tin (mạng chậm, máy chủ trả lời muộn): mỗi mã tin chỉ xử lý một lần.
+      const key = it.mid ? "mid:" + channel + ":" + it.mid : "";
+      try { if (key && !(await claimOnce(env.DB, key))) { dup++; continue } } catch (e) {}
+      try { await processInbound(env, channel, it); n++ }
+      catch (e) {
+        // Không để mất tin: cất vào hàng chờ, việc tự động 2 phút một lần sẽ xử lý lại.
+        err = (e && e.message) || String(e); console.log(channel, "webhook lỗi:", err);
+        const qid = "inq:" + channel + ":" + (it.mid || Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
+        await writeDocs(env.DB, [["secret", qid, { channel, it, tries: 1, at: Date.now(), err }]]).catch(() => { if (key) return unclaim(env.DB, key) });
+      }
     }
-    await diag(items.length ? "Nhận " + items.length + " tin, đã đưa vào hộp thư" : "Nhận sự kiện không có tin nhắn (đã xem, đã gửi...)");
-  } catch (e) { console.log(channel, "webhook lỗi:", e && e.message); await diag("Lỗi khi xử lý tin: " + (e && e.message)) } })());
+    await diag(err ? "Lỗi khi xử lý tin (đã cất vào hàng chờ, sẽ thử lại sau 2 phút): " + err
+      : items.length ? "Nhận " + items.length + " tin, đã đưa vào hộp thư" + (dup ? " (" + dup + " tin trùng đã bỏ qua)" : "")
+      : "Nhận sự kiện không có tin nhắn (đã xem, đã gửi...)");
+  })());
   return new Response("ok");
+}
+
+// Xử lý lại các tin Facebook/Zalo bị lỗi lần đầu (chạy trong việc tự động).
+async function retryInbound(env) {
+  const rows = (await retry(() => env.DB.prepare("SELECT id, data FROM docs WHERE coll='secret' AND id LIKE 'inq:%' AND deleted=0 ORDER BY updated LIMIT 20").all())).results;
+  for (const r of rows) {
+    const q = JSON.parse(r.data || "{}");
+    try { await processInbound(env, q.channel, q.it); await env.DB.prepare("DELETE FROM docs WHERE coll='secret' AND id=?").bind(r.id).run(); console.log("đã xử lý lại tin", r.id) }
+    catch (e) {
+      const tries = (q.tries || 1) + 1;
+      // Sau khoảng 1 giờ thử lại không được: ghi tin thẳng vào hộp thư (không qua trợ lý) để nhân viên vẫn thấy.
+      if (tries > 30) {
+        const id = q.channel + "_" + q.it.uid, t = Date.now();
+        await writeDocs(env.DB, [["chats", id, { channel: q.channel, uid: q.it.uid, ...(q.it.page ? { pageId: q.it.page } : {}), status: "wait", unread: true, alert: "Tin bị lỗi xử lý", messages: [{ from: "khach", text: q.it.text, at: q.at || t }], updatedAt: t }]]).catch(() => {});
+        const c = await getDoc(env.DB, "chats", id).catch(() => null);
+        if (c && !c.name) await writeDocs(env.DB, [["chats", id, { name: q.channel === "fb" ? "Khách Facebook" : "Khách Zalo", createdAt: t, phone: "", source: q.channel === "fb" ? "Facebook" : "Zalo" }]]).catch(() => {});
+        await env.DB.prepare("DELETE FROM docs WHERE coll='secret' AND id=?").bind(r.id).run().catch(() => {});
+      } else await writeDocs(env.DB, [["secret", r.id, { tries, err: (e && e.message) || String(e) }]]).catch(() => {});
+    }
+  }
 }
 
 async function handleApi(req, env, ctx, url) {
@@ -141,7 +187,7 @@ async function handleApi(req, env, ctx, url) {
     const { password } = await req.json().catch(() => ({}));
     const roles = ROLE_OF(env);
     if (!roles.length) return json({ error: "Chưa cài mật khẩu. Vào Cloudflare, thêm biến bí mật ADMIN_PASSWORD (xem hướng dẫn)." }, 400);
-    const hit = roles.find(r => r[1] === password);
+    const hit = roles.find(r => safeEq(r[1], password));
     if (!hit) { await new Promise(r => setTimeout(r, 800)); return json({ error: "Sai mật khẩu" }, 401) }
     await seed(db);
     return json({ token: await makeToken(env, hit[0]), role: hit[0] });
@@ -154,7 +200,9 @@ async function handleApi(req, env, ctx, url) {
     const rows = since ? (await db.prepare("SELECT coll, id, data, deleted, updated FROM docs WHERE updated > ? AND coll != 'secret' ORDER BY updated LIMIT 2000").bind(since - 1500).all()).results
       : (await db.prepare("SELECT coll, id, data, deleted, updated FROM docs WHERE deleted=0 AND coll != 'secret'").all()).results;
     const top = rows.reduce((m, r) => Math.max(m, r.updated), since);
-    return json({ now: top, role, docs: rows.map(r => ({ c: r.coll, id: r.id, d: r.deleted ? null : JSON.parse(r.data || "{}") })) });
+    // Gửi nguyên chuỗi JSON đã lưu, không giải mã rồi mã hoá lại: đỡ tốn CPU khi dữ liệu nhiều (gói miễn phí chỉ cho 10 ms CPU mỗi yêu cầu).
+    const docs = rows.map(r => '{"c":' + JSON.stringify(r.coll) + ',"id":' + JSON.stringify(r.id) + ',"d":' + (r.deleted ? "null" : r.data || "{}") + "}").join(",");
+    return new Response('{"now":' + top + ',"role":' + JSON.stringify(role) + ',"docs":[' + docs + "]}", { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
   }
   const m = /^\/api\/doc\/([a-z]+)\/([^/]+)$/.exec(p);
   if (m) {
@@ -181,10 +229,17 @@ async function handleApi(req, env, ctx, url) {
 
 async function cron(env, ctx, daily, nowMs) {
   await ensureSchema(env.DB);
-  const camps = await query(env.DB, "SELECT id, data FROM docs WHERE coll='camps' AND deleted=0"), t = Date.now();
-  const needAll = daily || camps.some(c => (!c.sentAt && c.when && c.when <= t) || (c.sentAt && c.expires && !c.expiryAt && t < c.expires));
-  const { E } = await withEngine(env, ctx, needAll ? "all" : "recent", E => E.runAuto({ daily }), nowMs);
-  return E.dirty.size;
+  // Khoá: không cho hai lượt chạy chồng nhau (sẽ gửi trùng tin nhắc). Lượt 9 giờ sáng và lượt chạy thử chờ tối đa 50 giây.
+  const owner = await lock(env.DB, "cron", 110000, daily || nowMs ? 50000 : 0);
+  if (!owner) { console.log("cron: lượt trước chưa xong, bỏ qua"); return 0 }
+  try {
+    await retryInbound(env).catch(e => console.log("xử lý lại tin lỗi:", e && e.message));
+    if (daily) await cleanup(env.DB).catch(() => {});
+    const camps = await query(env.DB, "SELECT id, data FROM docs WHERE coll='camps' AND deleted=0"), t = nowMs || Date.now();
+    const needAll = daily || camps.some(c => (!c.sentAt && c.when && c.when <= t) || (c.sentAt && c.expires && !c.expiryAt && t < c.expires));
+    const { E } = await withEngine(env, ctx, needAll ? "all" : "recent", E => E.runAuto({ daily }), nowMs);
+    return E.dirty.size;
+  } finally { await unlock(env.DB, "cron", owner) }
 }
 
 export default {
@@ -206,7 +261,9 @@ export default {
     return env.ASSETS ? env.ASSETS.fetch(req) : new Response("not found", { status: 404 });
   },
   async scheduled(event, env, ctx) {
-    // 0 2 * * * là 9 giờ sáng giờ Việt Nam
-    await cron(env, ctx, event.cron === "0 2 * * *");
+    // 0 2 * * * là 9 giờ sáng giờ Việt Nam. Lúc 02:00 UTC cả hai lịch cùng chạy: bỏ lượt 2 phút, vì lượt 9 giờ đã làm hết việc của nó.
+    const daily = event.cron === "0 2 * * *", at = new Date(event.scheduledTime || Date.now());
+    if (!daily && at.getUTCHours() === 2 && at.getUTCMinutes() === 0) return;
+    try { await cron(env, ctx, daily) } catch (e) { console.error("cron lỗi:", e && e.message || e) }
   }
 };

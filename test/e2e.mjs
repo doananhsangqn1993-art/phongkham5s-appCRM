@@ -97,6 +97,27 @@ await admin.goBack(); await admin.waitForTimeout(400); check(!(await admin.isVis
 await admin.goBack(); await admin.waitForTimeout(400); check(await admin.isVisible("#conv-list .conv"), "quay lại lần nữa về danh sách chat");
 const man = await fetch(BASE + "/manifest.webmanifest").then(r => r.json()).catch(() => ({}));
 check(man.display === "standalone" && (await fetch(BASE + "/icons/icon-512.png")).ok && (await fetch(BASE + "/sw.js")).ok, "cài lên màn hình chính được (manifest, biểu tượng, service worker)");
+
+log("9. Tin Facebook không bị trùng, việc tự động không gửi trùng");
+const uid = "t" + Date.now(), mid = "m_" + uid;
+const fbEvt = (m, text) => fetch(BASE + "/webhook/fb", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ object: "page", entry: [{ id: "123", messaging: [{ sender: { id: uid }, recipient: { id: "123" }, message: { mid: m, text } }] }] }) });
+await Promise.all([fbEvt(mid, "giá khám bao nhiêu"), fbEvt(mid, "giá khám bao nhiêu")]); await new Promise(r => setTimeout(r, 1500));
+await fbEvt(mid, "giá khám bao nhiêu"); await fetch(BASE + "/webhook/fb", { method: "POST", body: JSON.stringify({ object: "page", entry: [{ id: "123", messaging: [{ sender: { id: uid }, recipient: { id: "123" }, postback: { mid: "pb_" + uid, title: "Bắt đầu", payload: "GET_STARTED" } }] }] }) });
+await new Promise(r => setTimeout(r, 1500));
+sync = await api("/api/sync"); let fbc = sync.docs.find(d => d.c === "chats" && d.id === "fb_" + uid);
+check(fbc && fbc.d.messages.filter(m => m.from === "khach" && m.text === "giá khám bao nhiêu").length === 1, "Facebook gửi lại cùng một tin 3 lần: hộp thư chỉ có 1 tin");
+check(fbc && fbc.d.messages.some(m => m.from === "khach" && m.text === "Bắt đầu"), "khách bấm nút Bắt đầu trên Messenger: tin vào hộp thư");
+const aid = "ap" + uid, atime = Date.now() + 3 * 3600000;
+await api("/api/doc/appts/" + aid, { method: "PUT", body: JSON.stringify({ chatId: "fb_" + uid, name: "Khách FB", type: "hen", time: atime, svc: "Khám", status: "sap", remindMin: 60, remindedAt: null, createdAt: Date.now() }) });
+await Promise.all([runAuto(atime - 30 * 60000), runAuto(atime - 30 * 60000)]);
+sync = await api("/api/sync"); fbc = sync.docs.find(d => d.c === "chats" && d.id === "fb_" + uid);
+check(fbc && fbc.d.messages.filter(m => m.by === "Nhắc lịch").length === 1, "hai lượt tự động chạy cùng lúc: chỉ gửi 1 tin nhắc lịch");
+await api("/api/doc/appts/" + aid, { method: "PUT", body: JSON.stringify({ note: "nhân viên ghi chú" }) });
+await runAuto(atime - 10 * 60000);
+sync = await api("/api/sync"); const ap = sync.docs.find(d => d.c === "appts" && d.id === aid);
+check(ap && ap.d.note === "nhân viên ghi chú" && ap.d.remindedAt, "việc tự động không ghi đè ghi chú của nhân viên");
+await api("/api/doc/appts/" + aid, { method: "DELETE" }); await runAuto(atime + 25 * 3600000);
+sync = await api("/api/sync"); check(!sync.docs.some(d => d.c === "appts" && d.id === aid), "lịch hẹn đã xoá không bị việc tự động làm sống lại");
 await admin.screenshot({ path: "test/admin.png" }); await site.screenshot({ path: "test/widget.png" });
 
 log(errs.length ? "Lỗi trình duyệt:\n" + errs.join("\n") : "Không có lỗi trình duyệt.");
