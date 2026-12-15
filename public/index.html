@@ -100,7 +100,13 @@
       const box = document.getElementById("chan-status"); if (!box) return;
       box.innerHTML = row("ch-web", "Web", "Khung chat trên website", true, "Địa chỉ webhook và mã nhúng ở bên dưới. Bấm \"Thử khung chat\" ở thanh trên để thử.")
         + row("ch-fb", "FB", "Facebook Messenger", st.fb, "Callback URL: <code>" + o + "/webhook/fb</code>" + (st.fbVerify ? " · Verify token: <code>" + st.fbVerify.replace(/[<>&"]/g, "") + "</code>" : "") + (st.fbPages && st.fbPages.length ? " · Fanpage: " + st.fbPages.map(n => String(n).replace(/[<>&"]/g, "")).join(", ") : "") + (st.fbTokenErr ? " · <b>Mã Fanpage lỗi:</b> " + String(st.fbTokenErr).replace(/[<>&"]/g, "") : "") + (st.fbLast ? " · Lần nhận gần nhất " + new Date(st.fbLast.at).toLocaleString("vi-VN") + ": " + String(st.fbLast.r).replace(/[<>&"]/g, "") : "") + (st.fb ? (st.fbSecret ? "" : " · Nên thêm FB_APP_SECRET để kiểm tra chữ ký.") : " · Còn thiếu Secret FB_PAGE_TOKEN trong Cloudflare."))
-        + row("ch-zalo", "Zalo", "Zalo Official Account", st.zalo, "Webhook: " + o + "/webhook/zalo · Cần ZALO_APP_ID, ZALO_APP_SECRET, ZALO_REFRESH_TOKEN.");
+        + (() => { const z = st.zaloInfo || {}, esc = v => String(v).replace(/[<>&"]/g, ""), ok = z.app && z.linked && !z.err;
+          return row("ch-zalo", "Zalo", "Zalo Official Account" + (z.oaName ? " · " + esc(z.oaName) : ""), ok, "Webhook URL: <code>" + o + "/webhook/zalo</code> · Callback URL: <code>" + o + "/zalo/callback</code>"
+            + (z.app ? "" : " · Còn thiếu ZALO_APP_ID, ZALO_APP_SECRET trong Cloudflare.") + (z.app && !z.sig ? " · Nên thêm ZALO_OA_SECRET để kiểm tra chữ ký." : "")
+            + (z.err ? " · <b>Lỗi:</b> " + esc(z.err) : "") + (st.zaloLast ? " · Lần nhận gần nhất " + new Date(st.zaloLast.at).toLocaleString("vi-VN") + ": " + esc(st.zaloLast.r) : "")
+            + (z.app && st.role === "quan-ly" ? ' <button class="btn sm" id="zalo-connect" style="margin-top:6px">' + (z.linked ? "Kết nối lại Zalo OA" : "Kết nối Zalo OA") + "</button>" : "")) })();
+      const zb = document.getElementById("zalo-connect");
+      if (zb) zb.onclick = () => api("/api/zalo/start", { method: "POST" }).then(r => { if (r.url) location.href = r.url; else alert(r.error || "Lỗi") }).catch(e => alert("Lỗi: " + (e.code || e)));
     }).catch(() => {});
   });
 })();
