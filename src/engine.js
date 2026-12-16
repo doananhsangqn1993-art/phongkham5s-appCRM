@@ -188,19 +188,21 @@ export function makeEngine(S, opts = {}) {
   }
 
   /* ---- khảo sát và đánh giá Google ---- */
+  const REVIEW_INVITE = "Nếu tiện, anh/chị dành 1 phút chia sẻ trải nghiệm của mình trên Google Maps giúp bên em nhé. Khen hay góp ý đều giúp phòng khám tốt hơn và giúp người bệnh khác có thêm thông tin khi chọn nơi khám ạ.";
   function rateAppt(id, n, byText) {
     const a = S.appts.find(x => x.id === id); if (!a || a.rating || !(n >= 1 && n <= 5)) return; const good = n >= (+s().rv_min || 4), t = now();
     const patch = { rating: n, ratedAt: t }; const msgs = byText ? [] : [{ from: "khach", text: "Tôi chấm " + n + "/5" }];
     if (good) {
       msgs.push({ from: "nv", text: "Dạ em cảm ơn anh/chị nhiều ạ! Cả phòng khám rất vui khi mình hài lòng.", by: "Khảo sát" });
-      if (safeUrl(s().a_review)) { msgs.push({ from: "nv", text: "Nếu tiện, anh/chị dành 1 phút chia sẻ cảm nhận trên Google Maps giúp bên em nhé. Đánh giá của mình giúp nhiều người bệnh khác yên tâm hơn khi chọn nơi khám ạ.", by: "Đánh giá Google", apptId: id, actions: ["gmap"] }); patch.gmapSentAt = t }
     } else {
       msgs.push({ from: "nv", text: "Dạ em thành thật xin lỗi vì lần khám chưa làm anh/chị hài lòng. Anh/chị cho em biết điều gì chưa tốt được không ạ? Em chuyển ngay cho quản lý phòng khám để xử lý và gọi lại cho mình.", by: "Khảo sát" });
       patch.issue = { status: "mo", at: t, feedback: "", note: "" }
     }
+    // Google cấm chỉ mời khách hài lòng (review gating): mọi khách đã chấm đều được mời như nhau.
+    if (safeUrl(s().a_review)) { msgs.push({ from: "nv", text: REVIEW_INVITE, by: "Đánh giá Google", apptId: id, actions: ["gmap"] }); patch.gmapSentAt = t }
     saveDoc("appts", id, patch); if (a.chatId) pushMsgs(a.chatId, msgs);
     if (!good && a.chatId) saveChat(a.chatId, { alert: "Đánh giá thấp", status: "wait", unread: true, fbWait: id });
-    logAuto(a.name + " chấm " + n + "/5" + (good ? (patch.gmapSentAt ? ", đã mời đánh giá Google Maps" : "") : ", đã chuyển quản lý xử lý"))
+    logAuto(a.name + " chấm " + n + "/5" + (patch.gmapSentAt ? ", đã mời đánh giá Google Maps" : "") + (good ? "" : ", đã chuyển quản lý xử lý"))
   }
   function captureFeedback(chatId, text) {
     const c = chat(chatId); if (!c || !c.fbWait) return false; const a = S.appts.find(x => x.id === c.fbWait);
