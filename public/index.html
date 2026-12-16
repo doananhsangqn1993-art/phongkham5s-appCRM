@@ -799,9 +799,8 @@ section[data-pane]>.sec-head h2,section[data-pane] h2:first-child{padding-left:1
             <div class="f"><label for="a_careMsg">Tin hỏi thăm ({ten}, {dichvu})</label><textarea id="a_careMsg" data-set="a_careMsg"></textarea></div>
             <label class="chk"><input type="checkbox" data-set="a_follow" id="a_follow"> Tự tạo lịch tái khám theo phác đồ của dịch vụ khi khách đã đến</label>
             <label class="chk"><input type="checkbox" data-set="a_survey" id="a_survey"> Gửi khảo sát hài lòng (chấm 1 đến 5) cùng tin hỏi thăm</label>
-            <div class="inl"><div class="f"><label for="rv_min">Mời đánh giá Google khi chấm từ</label><select id="rv_min" data-set="rv_min" data-num="1"><option value="4">4 sao</option><option value="5">5 sao</option></select></div>
-            <div class="f"><label for="rv_mode">Khách chấm thấp hơn</label><select id="rv_mode" data-set="rv_mode"><option value="sau-xu-ly">Quản lý xử lý xong mới gửi link (khuyên dùng)</option><option value="chi-hai-long">Không gửi link</option></select></div></div>
-            <div class="sub">Khách chấm thấp được hỏi góp ý, chuyển quản lý, quá 24 giờ chưa xử lý sẽ báo lại. Lấy link: Google Business Profile → "Nhận thêm bài đánh giá" (Ask for reviews). Google không cho phép chỉ mời khách hài lòng, nên mặc định khách chưa hài lòng vẫn được mời sau khi đã xử lý.</div>
+            <div class="inl"><div class="f"><label for="rv_min">Coi là hài lòng khi chấm từ</label><select id="rv_min" data-set="rv_min" data-num="1"><option value="4">4 sao</option><option value="5">5 sao</option></select></div></div>
+            <div class="sub">Mọi khách đã chấm đều được mời đánh giá Google Maps như nhau, vì Google không cho phép chỉ mời khách hài lòng và có thể gỡ đánh giá nếu làm vậy. Khách chấm thấp hơn mức trên được hỏi góp ý thêm, chuyển quản lý, quá 24 giờ chưa xử lý sẽ báo lại. Lấy link: Google Business Profile → "Nhận thêm bài đánh giá" (Ask for reviews).</div>
             <div class="stat" id="st-care"></div></div>
           <div class="auto-card"><h3><input type="checkbox" data-set="a_winback" id="a_winback" aria-label="Bật">6. Gọi lại khách cũ</h3>
             <div class="f"><label for="a_wbDays">Khách không quay lại sau (ngày)</label><input id="a_wbDays" type="number" min="7" data-set="a_winbackDays" data-num="1"></div>
@@ -1752,23 +1751,26 @@ function renderThread(){renderThreadV5();const c=S.chats.find(x=>x.id===sel);con
   sg.hidden=!txt;if(txt&&sg.dataset.k!==c.id+lk.at){sg.dataset.k=c.id+lk.at;$("#sg-text").textContent=txt}}
 $("#sg-use").onclick=()=>{const r=$("#reply");r.value=$("#sg-text").textContent;r.focus()};
 
-/* --- survey: good → Google Maps, not good → manager --- */
+/* --- survey: everyone → Google Maps invite; not good → also manager --- */
+const REVIEW_INVITE="Nếu tiện, anh/chị dành 1 phút chia sẻ trải nghiệm của mình trên Google Maps giúp bên em nhé. Khen hay góp ý đều giúp phòng khám tốt hơn và giúp người bệnh khác có thêm thông tin khi chọn nơi khám ạ.";
 function rateAppt(id,n){const a=S.appts.find(x=>x.id===id);if(!a||a.rating)return;const s=S.settings,good=n>=(+s.rv_min||4),now=Date.now();
   const patch={rating:n,ratedAt:now};const msgs=[{from:"khach",text:"Tôi chấm "+n+"/5"}];
   if(good){msgs.push({from:"nv",text:"Dạ em cảm ơn anh/chị nhiều ạ! Cả phòng khám rất vui khi mình hài lòng.",by:"Khảo sát"});
-    if(safeUrl(s.a_review)){msgs.push({from:"nv",text:"Nếu tiện, anh/chị dành 1 phút chia sẻ cảm nhận trên Google Maps giúp bên em nhé. Đánh giá của mình giúp nhiều người bệnh khác yên tâm hơn khi chọn nơi khám ạ.",by:"Đánh giá Google",apptId:id,actions:["gmap"]});patch.gmapSentAt=now}}
+}
   else{msgs.push({from:"nv",text:"Dạ em thành thật xin lỗi vì lần khám chưa làm anh/chị hài lòng. Anh/chị cho em biết điều gì chưa tốt được không ạ? Em chuyển ngay cho quản lý phòng khám để xử lý và gọi lại cho mình.",by:"Khảo sát"});
     patch.issue={status:"mo",at:now,feedback:"",note:""}}
+  /* Google cấm chỉ mời khách hài lòng: mọi khách đã chấm đều được mời như nhau */
+  if(safeUrl(s.a_review)){msgs.push({from:"nv",text:REVIEW_INVITE,by:"Đánh giá Google",apptId:id,actions:["gmap"]});patch.gmapSentAt=now}
   saveDoc("appts",id,patch);if(a.chatId)pushMsgs(a.chatId,msgs);
   if(!good&&a.chatId){saveChat(a.chatId,{alert:"Đánh giá thấp",status:"wait",unread:true,fbWait:id});beep()}
-  logAuto(a.name+" chấm "+n+"/5"+(good?(patch.gmapSentAt?", đã mời đánh giá Google Maps":""):", đã chuyển quản lý xử lý"))}
+  logAuto(a.name+" chấm "+n+"/5"+(patch.gmapSentAt?", đã mời đánh giá Google Maps":"")+(good?"":", đã chuyển quản lý xử lý"))}
 function captureFeedback(chatId,text){const c=S.chats.find(x=>x.id===chatId);if(!c||!c.fbWait)return false;const a=S.appts.find(x=>x.id===c.fbWait);
   saveChat(chatId,{fbWait:null});if(!a)return false;saveDoc("appts",a.id,{issue:{...(a.issue||{status:"mo",at:Date.now()}),feedback:text}});
   pushNv(chatId,"Dạ em đã ghi lại góp ý của anh/chị và chuyển quản lý rồi ạ. Quản lý sẽ liên hệ lại mình sớm nhất, chậm nhất trong 24 giờ. Em cảm ơn anh/chị đã thẳng thắn chia sẻ.","Khảo sát");
   logAuto("Góp ý của "+a.name+": "+text.slice(0,80));return true}
 function resolveIssue(id){const a=S.appts.find(x=>x.id===id);if(!a||!a.issue)return;const el=document.getElementById("iss-note-"+id);const note=el?el.value.trim():"";
   if(!note){if(el){el.style.borderColor="var(--bad)";el.placeholder="Ghi cách đã xử lý trước khi đóng";el.focus()}return}
-  const s=S.settings,link=safeUrl(s.a_review),invite=s.rv_mode!=="chi-hai-long"&&link&&a.chatId;
+  const s=S.settings,link=safeUrl(s.a_review),invite=link&&a.chatId&&!a.gmapSentAt;
   saveDoc("appts",id,{issue:{...a.issue,status:"xong",note,doneAt:Date.now(),by:ROLES[role]},...(invite?{gmapSentAt:Date.now()}:{})});
   if(invite)pushNv(a.chatId,"Dạ em cảm ơn anh/chị đã cho phòng khám cơ hội lắng nghe và khắc phục. Nếu muốn, anh/chị có thể chia sẻ trải nghiệm của mình trên Google Maps tại đây ạ.","Đánh giá Google",{apptId:id,actions:["gmap"]});
   const c=a.chatId&&S.chats.find(x=>x.id===a.chatId);if(c&&c.alert==="Đánh giá thấp")saveChat(c.id,{alert:""});
