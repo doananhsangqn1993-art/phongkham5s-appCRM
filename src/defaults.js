@@ -32,6 +32,6 @@ export const DEF = {
   rv_min: 4, rv_mode: "sau-xu-ly",
   gia_kham: "150.000đ (khám kèm siêu âm 200.000đ)",
   dia_chi: "128 đường 29, Phường An Lạc, TP Hồ Chí Minh",
-  bao_hiem: "anh/chị mang theo thẻ bảo hiểm, lễ tân sẽ kiểm tra giúp mình có áp dụng được không",
+  bao_hiem: "phòng khám hiện không áp dụng BHYT",
   bac_si: "ThS.BS CKII Đoàn Anh Sang trực tiếp khám, khám riêng một bác sĩ một người bệnh"
 };

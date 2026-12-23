@@ -32,6 +32,9 @@ check(/150\.000/.test(await site.textContent(".pk5-msgs")), "trợ lý trả l�
 await site.fill(".pk5-in textarea", "em bị tiểu buốt mấy hôm nay"); await site.click(".pk5-in button"); await site.waitForTimeout(1500);
 const t2 = await site.textContent(".pk5-msgs");
 check(/trực tiếp/.test(t2) && !/115/.test(t2), "triệu chứng thường không bị coi là khẩn cấp, mời khám trực tiếp");
+await site.fill(".pk5-in textarea", "bên mình có nhận BHYT không"); await site.click(".pk5-in button"); await site.waitForTimeout(1500);
+const t3 = await site.textContent(".pk5-msgs");
+check(/không áp dụng BHYT/.test(t3) && !/thẻ bảo hiểm/.test(t3), "hỏi bảo hiểm: báo không áp dụng BHYT, không dặn mang thẻ");
 await site.click("[data-bopen]"); await site.click("[data-bday='1']"); await site.waitForSelector("[data-bslot]");
 await site.locator("[data-bslot]").first().click(); await site.waitForTimeout(1200);
 check(/đã đặt lịch/.test(await site.textContent(".pk5-msgs")), "tự đặt lịch trong khung chat");
