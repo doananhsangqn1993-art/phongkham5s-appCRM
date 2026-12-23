@@ -63,7 +63,9 @@ export function makeEngine(S, opts = {}) {
 
   /* ---- giờ làm việc, dịch vụ, bác sĩ ---- */
   const hoursOn = t => { const w = vnParts(t).w; const wk = String(s().weekend || "").split(",").filter(x => x !== "").map(Number).includes(w) && s().open2 && s().close2; return wk ? [hm(s().open2), hm(s().close2)] : [hm(s().open), hm(s().close)] };
-  const isOpenAt = t => { const [o, c] = hoursOn(t), m = vnParts(t).min; return m >= o && m < c };
+  // Ngày nghỉ (lễ, Tết) ghi trong Cài đặt dạng 01/01/2027, cách nhau dấu phẩy: không nhận lịch và tính là ngoài giờ.
+  const closedOn = t => { const p = vnParts(t); return String(s().closedDates || "").split(/[,;\s]+/).some(x => { const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(x); return !!m && +m[1] === p.d && +m[2] === p.m && +m[3] === p.y }) };
+  const isOpenAt = t => { if (closedOn(t)) return false; const [o, c] = hoursOn(t), m = vnParts(t).min; return m >= o && m < c };
   const services = () => String(s().services || "").split("\n").map(l => { const [n, d] = l.split("|"); return { name: (n || "").trim(), days: String(d || "").split(",").map(Number).filter(x => x > 0) } }).filter(x => x.name);
   const doctors = () => String(s().doctors || "").split("\n").map(l => { const [n, x] = l.split("|"); return { name: (n || "").trim(), svcs: String(x || "").split(",").map(y => y.trim()).filter(Boolean) } }).filter(d => d.name);
   const docsFor = svc => doctors().filter(d => !svc || !d.svcs.length || d.svcs.some(x => x.toLowerCase() === String(svc).toLowerCase()));
@@ -76,6 +78,7 @@ export function makeEngine(S, opts = {}) {
   }
   function freeSlots(day, svc, doc, exceptId) {
     const base = dayStartVN(now()) + day * DAY + 12 * 3600000; // trưa ngày đó, để lấy đúng ngày
+    if (closedOn(base)) return [];
     const p = vnParts(base), [o, c] = hoursOn(base), st = +s().slotMin || 30, out = [];
     for (let m = o; m + st <= c; m += st) { const t = fromVN(p.y, p.m, p.d, m); if (t < now() + 30 * 60000) continue; const dr = freeDoctor(svc, t, doc, exceptId); if (dr !== null) out.push({ t, doctor: dr }) }
     return out
@@ -163,7 +166,7 @@ export function makeEngine(S, opts = {}) {
   }
   function book(chatId, d) {
     const c = chat(chatId); if (!c) return { ok: false, error: "chat" };
-    const t = +d.t, when = fmtFull(t); if (!(t > now())) return { ok: false, error: "time" };
+    const t = +d.t, when = fmtFull(t); if (!(t > now()) || closedOn(t)) return { ok: false, error: "time" };
     if (d.apptId) {
       const a = S.appts.find(x => x.id === d.apptId && x.chatId === chatId); if (!a) return { ok: false, error: "appt" };
       const doc = freeDoctor(a.svc, t, d.doctor || "", a.id); if (doc === null) return { ok: false, error: "taken" };
@@ -214,7 +217,7 @@ export function makeEngine(S, opts = {}) {
   /* ---- danh sách chờ ---- */
   const offerText = (w, o) => "Dạ " + (w.name && w.name !== "Khách" ? w.name : "anh/chị") + " ơi, vừa có lịch trống " + fmtFull(o.time) + (o.doctor ? " với " + o.doctor : "") + ". Anh/chị có muốn lấy lịch này không ạ? Em giữ chỗ trong 2 tiếng nhé.";
   function onSlotFreed(time, doctor, svc) {
-    if (!s().a_waitlist || time < now() + 60 * 60000) return;
+    if (!s().a_waitlist || closedOn(time) || time < now() + 60 * 60000) return;
     const w = S.wait.filter(w => w.status === "cho" && (!w.svc || !svc || w.svc === svc) && (!w.doctor || !doctor || w.doctor === doctor)).sort((a, b) => a.createdAt - b.createdAt)[0]; if (!w) return;
     const o = { time, doctor: doctor || "", svc: svc || w.svc || "", at: now() }; saveDoc("waitlist", w.id, { status: "moi", offer: o });
     if (w.chatId) pushNv(w.chatId, offerText(w, o), "Danh sách chờ", { offerId: w.id });
@@ -344,7 +347,7 @@ export function makeEngine(S, opts = {}) {
     const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(d.ngay || "")), g = /^(\d{1,2}):(\d{2})$/.exec(String(d.gio || ""));
     if (!m || !g) return { ok: false, error: "time" };
     const t = fromVN(+m[1], +m[2], +m[3], (+g[1]) * 60 + (+g[2]));
-    if (t < now() || t > now() + 31 * DAY) return { ok: false, error: "time" };
+    if (t < now() || t > now() + 31 * DAY || closedOn(t)) return { ok: false, error: "time" };
     const svc = String(d.dich_vu || "").slice(0, 80) || "Khám";
     const doc = freeDoctor("", t, "", null); if (doc === null) return { ok: false, error: "taken" };
     const name = String(d.ten_goi || "").slice(0, 60) || "Khách";
