@@ -61,10 +61,29 @@ check(!!(await site.$("[data-act=gmap]")), "khách 5 sao được mời đánh g
 log("5. Trang Đặt lịch và Hỏi đáp của website");
 const day = new Date(Date.now() + (2 + Math.floor(Math.random() * 5)) * 86400000 + 7 * 3600000).toISOString().slice(0, 10);
 const gio = ["16:30", "17:00", "17:30", "18:00", "18:30", "19:00", "19:30", "20:00"][Math.floor(Math.random() * 8)];
-const r1 = await fetch(BASE + "/api/site", { method: "POST", body: JSON.stringify({ ngay: day, gio, ten_goi: "Chú Tư", so_dien_thoai: "0912 000 111", dich_vu: "Tiết niệu", tin_nhan_kin: "Có" }) }).then(r => r.json());
+const r1 = await fetch(BASE + "/api/site", { method: "POST", body: JSON.stringify({ ngay: day, gio, ten_goi: "Chú Tư", so_dien_thoai: "0912 000 111", dich_vu: "Tiết niệu", tin_nhan_kin: "Có", nguon: "google / nam-khoa-binh-tan" }) }).then(r => r.json());
 const r2 = await fetch(BASE + "/api/site", { method: "POST", body: JSON.stringify({ ngay: day, gio, ten_goi: "Người khác", so_dien_thoai: "0912 000 222" }) }).then(r => r.json());
 const busy = await fetch(BASE + "/api/site?days=7").then(r => r.json());
 check(r1.ok && r2.error === "taken" && busy.busy.length > 0, "đặt lịch từ website, không trùng giờ, giờ bận hiện trên web");
+{
+  sync = await api("/api/sync"); const wa = sync.docs.filter(d => d.c === "appts" && d.d.name === "Chú Tư" && d.d.status === "sap" && d.d.source === "web").sort((x, y) => y.d.createdAt - x.d.createdAt)[0];
+  const wc = wa && sync.docs.find(d => d.c === "chats" && d.id === wa.d.chatId);
+  check(wa && wa.d.nguon === "google / nam-khoa-binh-tan" && wc && wc.d.messages.some(m => /Nguồn: google \/ nam-khoa-binh-tan/.test(m.text)), "lịch đặt từ website ghi nguồn khách (UTM)");
+  await admin.click("[data-tab=tu-dong]"); await admin.waitForTimeout(500);
+  await admin.check("#zns_on"); await admin.fill("#zns_tpl", "123456"); await admin.click("#auto-form button[type=submit]"); await admin.waitForTimeout(1500);
+  const vnMid = wa ? Math.floor((wa.d.time + 7 * 3600000) / 86400000) * 86400000 - 7 * 3600000 : 0;
+  await runAuto(vnMid + 2 * 3600000);
+  sync = await api("/api/sync"); let a2 = sync.docs.find(d => d.id === (wa && wa.id));
+  check(a2 && !a2.d.remindedAt, "ZNS không gửi lúc 2 giờ sáng (Zalo chỉ cho 6:00-22:00)");
+  await runAuto(vnMid + 7 * 3600000); await new Promise(r => setTimeout(r, 1500));
+  sync = await api("/api/sync"); a2 = sync.docs.find(d => d.id === (wa && wa.id)); const c2 = wa && sync.docs.find(d => d.c === "chats" && d.id === wa.d.chatId);
+  const txt = c2 ? c2.d.messages.map(m => m.text).join("\n") : "";
+  check(a2 && a2.d.remindVia === "Zalo ZNS" && /Đã gửi tin nhắc lịch Zalo ZNS/.test(txt), "khách đặt qua web được nhắc lịch bằng Zalo ZNS lúc 7 giờ sáng");
+  check(/Không gửi được tin: Chưa cài Zalo OA.*Cần gọi điện/.test(txt), "chưa nối Zalo OA thì ghi rõ cần gọi điện");
+  const zt = await api("/api/zns-test", { method: "POST", body: JSON.stringify({ phone: "0912000111", tpl: "123456" }) });
+  check(/Chưa cài Zalo OA/.test(zt.error || ""), "nút Gửi thử ZNS báo thiếu cài đặt Zalo");
+  await admin.click("[data-tab=tu-dong]"); await admin.waitForTimeout(500); await admin.uncheck("#zns_on"); await admin.click("#auto-form button[type=submit]"); await admin.waitForTimeout(800);
+}
 const q = await fetch(BASE + "/api/site", { method: "POST", body: JSON.stringify({ loai: "cau_hoi", cau_hoi: "Xuất tinh sớm có chữa được không", chuyen_khoa: "Nam khoa" }) }).then(r => r.json());
 check(q.ok, "câu hỏi ẩn danh vào hộp thư");
 

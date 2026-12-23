@@ -101,6 +101,21 @@ Cần Zalo Official Account (OA) của phòng khám, đã xác thực. Zalo cá 
 
 App tự đổi access token mỗi ngày. Zalo có thể tính phí tin nhắn chủ động tuỳ gói OA.
 
+### Nhắc lịch bằng Zalo ZNS (tin gửi theo số điện thoại)
+
+Khách đặt lịch ở trang Đặt lịch của website hoặc qua điện thoại không có cuộc chat để nhắn, nên trước đây app chỉ ghi "cần gọi điện". Bật ZNS thì app gửi tin nhắc lịch tới Zalo của số điện thoại đó.
+
+1. Nối Zalo OA như trên (ZNS dùng chung access token của OA). Nạp tiền ZNS cho OA trong trang quản lý ZNS của Zalo.
+2. Tạo mẫu tin (template) loại chăm sóc khách hàng / xác nhận lịch hẹn, có đúng 2 tham số: `ten_khach` (tên khách) và `thoi_gian` (ví dụ "16:30 Thứ 2, 15/12"). Không ghi tên bệnh, tên dịch vụ. Gửi Zalo duyệt.
+3. Khi mẫu được duyệt, chép **Template ID**. Trong app: **Tự động hoá** > mục **2. Tự nhắc và xác nhận lịch**, tích ô Zalo ZNS, dán mã mẫu, bấm **Lưu cài đặt tự động**.
+4. Nhập số Zalo của quản trị viên OA rồi bấm **Gửi thử** (chế độ thử, không tính phí).
+
+App chỉ gửi ZNS từ 6:00 đến 22:00 (quy định của Zalo); tin đến hạn ban đêm sẽ gửi lúc 6:00. Chỉ nhắc lần 1 bằng ZNS để đỡ phí. Gửi lỗi thì cuộc chat ghi lý do và "cần gọi điện".
+
+## Đo nguồn khách
+
+Khung chat ghi nguồn (utm_source / utm_campaign, quảng cáo Facebook/Google, trang giới thiệu). Website lưu nguồn lúc khách mới vào trong 30 ngày (`pk5_nguon` trong localStorage), nên khách vào từ quảng cáo rồi sang trang khác mới đặt lịch vẫn giữ đúng nguồn. Trang Đặt lịch và Hỏi đáp gửi trường `nguon` về `/api/site`; lịch hẹn lưu ở `nguon` và hiện trong danh sách Lịch hẹn.
+
 ---
 
 ## Dữ liệu và bảo mật
