@@ -118,6 +118,18 @@ sync = await api("/api/sync"); const ap = sync.docs.find(d => d.c === "appts" &&
 check(ap && ap.d.note === "nhân viên ghi chú" && ap.d.remindedAt, "việc tự động không ghi đè ghi chú của nhân viên");
 await api("/api/doc/appts/" + aid, { method: "DELETE" }); await runAuto(atime + 25 * 3600000);
 sync = await api("/api/sync"); check(!sync.docs.some(d => d.c === "appts" && d.id === aid), "lịch hẹn đã xoá không bị việc tự động làm sống lại");
+log("10. Ngày nghỉ: không nhận lịch");
+const tmr = new Date(Date.now() + 7 * 3600000 + 864e5), [ty, tm, td] = tmr.toISOString().slice(0, 10).split("-");
+const wst = await api("/w/start", { method: "POST", body: JSON.stringify({ name: "Khách ngày nghỉ", phone: "0909000111" }) });
+const slotsOf = day => api("/w/slots", { method: "POST", body: JSON.stringify({ chatId: wst.chatId, token: wst.token, day }) }).then(r => r.slots || []);
+const bookWeb = gio => api("/api/site", { method: "POST", body: JSON.stringify({ loai: "dat-lich", so_dien_thoai: "0909000111", ten_goi: "Khách ngày nghỉ", ngay: ty + "-" + tm + "-" + td, gio, dich_vu: "Khám" }) });
+const before = await slotsOf(1), setClosed = v => api("/api/doc/config/widget", { method: "PUT", body: JSON.stringify({ closedDates: v }) });
+await setClosed("25/12/2020, " + td + "/" + tm + "/" + ty);
+check(before.length > 0 && (await slotsOf(1)).length === 0 && (await slotsOf(2)).length > 0, "ngày nghỉ không còn giờ trống, ngày sau vẫn đặt được");
+check((await api("/w/book", { method: "POST", body: JSON.stringify({ chatId: wst.chatId, token: wst.token, t: before[before.length - 1].t }) })).ok === false, "đặt qua chat vào ngày nghỉ bị từ chối");
+check((await bookWeb("19:00")).ok === false, "đặt qua website vào ngày nghỉ bị từ chối");
+await setClosed(""); check((await bookWeb("19:00")).ok === true, "xoá ngày nghỉ thì đặt lại được");
+await setClosed("01/01/2027, 02/01/2027");
 await admin.screenshot({ path: "test/admin.png" }); await site.screenshot({ path: "test/widget.png" });
 
 log(errs.length ? "Lỗi trình duyệt:\n" + errs.join("\n") : "Không có lỗi trình duyệt.");

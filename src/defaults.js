@@ -11,7 +11,7 @@ export const DEF = {
   zalo: "0343 063 063", fb: "", askPhone: true,
   rtpl: "Dạ em chào {ten}, Phòng khám 5S xin nhắc lịch hẹn của mình lúc {gio} ạ. Nếu cần đổi giờ, anh/chị cứ nhắn em nhé.",
   ftpl: "Dạ em chào {ten}, đã đến lịch tái khám của mình lúc {gio} ạ. Anh/chị nhớ ghé để bác sĩ kiểm tra lại nhé.",
-  open: "16:30", close: "21:00", open2: "08:00", close2: "20:00", weekend: "0,6", slotMin: 30, daysAhead: 7,
+  open: "16:30", close: "21:00", open2: "08:00", close2: "20:00", weekend: "0,6", closedDates: "01/01/2027, 02/01/2027", slotMin: 30, daysAhead: 7,
   services: "Khám Tiết niệu|0\nKhám Nam khoa|0\nKhám Niệu nữ|0\nTầm soát tuyến tiền liệt|0\nSỏi thận, chức năng thận|0\nBệnh lây qua đường tình dục|0\nTư vấn|0",
   doctors: "ThS.BS CKII Đoàn Anh Sang|",
   a_book: true, a_remind: true, a_callH: 3, a_bot: "luon", a_assign: true, a_waitMin: 5,
