@@ -135,6 +135,18 @@ await setClosed(""); check((await bookWeb("19:00")).ok === true, "xoá ngày ngh
 await setClosed("01/01/2027, 02/01/2027");
 await admin.screenshot({ path: "test/admin.png" }); await site.screenshot({ path: "test/widget.png" });
 
+log("10. Chỉnh cỡ chữ (lưu trên máy)");
+await admin.setViewportSize({ width: 1280, height: 900 }); await admin.waitForTimeout(300);
+await admin.click(".top .fz [data-fz='1']"); await admin.click(".top .fz [data-fz='1']");
+check(await admin.evaluate(() => localStorage.getItem("pk5-fz") === "1.2" && getComputedStyle(document.documentElement).zoom === "1.2"), "bấm A+ hai lần: chữ 120%, lưu lại");
+check((await admin.textContent(".top .fz [data-fz='0']")).trim() === "120%", "hiện 120% trên nút");
+await admin.reload(); await admin.waitForTimeout(1500);
+check(await admin.evaluate(() => getComputedStyle(document.documentElement).zoom === "1.2"), "mở lại trang vẫn giữ cỡ chữ");
+await admin.click("[data-tab=tu-van]"); await admin.waitForTimeout(500);
+check(await admin.evaluate(() => { const r = document.querySelector(".inbox").getBoundingClientRect(); return r.bottom <= innerHeight + 2 }), "khung Tư vấn vẫn vừa màn hình khi chữ to");
+await admin.click(".top .fz [data-fz='0']");
+check(await admin.evaluate(() => localStorage.getItem("pk5-fz") === null && getComputedStyle(document.documentElement).zoom === "1"), "bấm 100% về cỡ chuẩn");
+
 log(errs.length ? "Lỗi trình duyệt:\n" + errs.join("\n") : "Không có lỗi trình duyệt.");
 await b.close();
 log(fails ? fails + " kiểm tra không đạt" : "Tất cả kiểm tra đều đạt"); process.exit(fails || errs.length ? 1 : 0);
