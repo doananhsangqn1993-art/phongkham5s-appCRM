@@ -32,6 +32,9 @@ check(/150\.000/.test(await site.textContent(".pk5-msgs")), "trợ lý trả l�
 await site.fill(".pk5-in textarea", "em bị tiểu buốt mấy hôm nay"); await site.click(".pk5-in button"); await site.waitForTimeout(1500);
 const t2 = await site.textContent(".pk5-msgs");
 check(/trực tiếp/.test(t2) && !/115/.test(t2), "triệu chứng thường không bị coi là khẩn cấp, mời khám trực tiếp");
+await site.fill(".pk5-in textarea", "bên mình có nhận BHYT không"); await site.click(".pk5-in button"); await site.waitForTimeout(1500);
+const t3 = await site.textContent(".pk5-msgs");
+check(/không áp dụng BHYT/.test(t3) && !/thẻ bảo hiểm/.test(t3), "hỏi bảo hiểm: báo không áp dụng BHYT, không dặn mang thẻ");
 await site.click("[data-bopen]"); await site.click("[data-bday='1']"); await site.waitForSelector("[data-bslot]");
 await site.locator("[data-bslot]").first().click(); await site.waitForTimeout(1200);
 check(/đã đặt lịch/.test(await site.textContent(".pk5-msgs")), "tự đặt lịch trong khung chat");
@@ -118,6 +121,18 @@ sync = await api("/api/sync"); const ap = sync.docs.find(d => d.c === "appts" &&
 check(ap && ap.d.note === "nhân viên ghi chú" && ap.d.remindedAt, "việc tự động không ghi đè ghi chú của nhân viên");
 await api("/api/doc/appts/" + aid, { method: "DELETE" }); await runAuto(atime + 25 * 3600000);
 sync = await api("/api/sync"); check(!sync.docs.some(d => d.c === "appts" && d.id === aid), "lịch hẹn đã xoá không bị việc tự động làm sống lại");
+log("10. Ngày nghỉ: không nhận lịch");
+const tmr = new Date(Date.now() + 7 * 3600000 + 864e5), [ty, tm, td] = tmr.toISOString().slice(0, 10).split("-");
+const wst = await api("/w/start", { method: "POST", body: JSON.stringify({ name: "Khách ngày nghỉ", phone: "0909000111" }) });
+const slotsOf = day => api("/w/slots", { method: "POST", body: JSON.stringify({ chatId: wst.chatId, token: wst.token, day }) }).then(r => r.slots || []);
+const bookWeb = gio => api("/api/site", { method: "POST", body: JSON.stringify({ loai: "dat-lich", so_dien_thoai: "0909000111", ten_goi: "Khách ngày nghỉ", ngay: ty + "-" + tm + "-" + td, gio, dich_vu: "Khám" }) });
+const before = await slotsOf(1), setClosed = v => api("/api/doc/config/widget", { method: "PUT", body: JSON.stringify({ closedDates: v }) });
+await setClosed("25/12/2020, " + td + "/" + tm + "/" + ty);
+check(before.length > 0 && (await slotsOf(1)).length === 0 && (await slotsOf(2)).length > 0, "ngày nghỉ không còn giờ trống, ngày sau vẫn đặt được");
+check((await api("/w/book", { method: "POST", body: JSON.stringify({ chatId: wst.chatId, token: wst.token, t: before[before.length - 1].t }) })).ok === false, "đặt qua chat vào ngày nghỉ bị từ chối");
+check((await bookWeb("19:00")).ok === false, "đặt qua website vào ngày nghỉ bị từ chối");
+await setClosed(""); check((await bookWeb("19:00")).ok === true, "xoá ngày nghỉ thì đặt lại được");
+await setClosed("01/01/2027, 02/01/2027");
 await admin.screenshot({ path: "test/admin.png" }); await site.screenshot({ path: "test/widget.png" });
 
 log("10. Chỉnh cỡ chữ (lưu trên máy)");
